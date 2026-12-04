@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 
 import pytest
@@ -30,7 +30,7 @@ def route_position_payload() -> tuple[dict, int]:
         return {
             "latitude": "-23.550520",
             "longitude": "-46.633308",
-            "timestamp": datetime.utcnow().replace(microsecond=0).isoformat(),
+            "timestamp": datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0).isoformat(),
             "velocidade": "55.5",
             "heading": "120.0",
             "accuracy": "5.0",

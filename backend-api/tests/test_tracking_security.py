@@ -4,9 +4,9 @@ from datetime import datetime
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from starlette.websockets import WebSocketDisconnect
 
 from app.database import SessionLocal
-from app.main import app
 from app.models import Endereco, Entrega, Organizacao, Perfil, Pedido, Rota, RotaEntrega, RotaPosicao, StatusEntrega, StatusRota, Usuario, Veiculo
 from app.security import create_token
 from app.tracking import manager
@@ -40,8 +40,8 @@ def _route_for(driver, status=StatusRota.EM_EXECUCAO, with_vehicle=True):
             order = db.scalar(select(Pedido).order_by(Pedido.id))
             if order is not None:
                 order.organizacao_id = organization.id
-        if address is None or order is None:
-            pytest.skip("fixture de organização sem endereço/pedido")
+        assert address is not None
+        assert order is not None
         vehicle = db.scalar(select(Veiculo).where(Veiculo.organizacao_id == organization.id).order_by(Veiculo.id)) if with_vehicle else None
         delivery = Entrega(
             pedido_id=order.id,
@@ -79,33 +79,34 @@ def _position(route_id, driver_id, vehicle_id, **changes):
     return payload
 
 
-def test_websocket_without_authorization_is_rejected():
-    with TestClient(app) as client:
-        with pytest.raises(Exception):
-            with client.websocket_connect("/ws/tracking"):
-                pass
+def test_websocket_without_authorization_is_rejected(client):
+    with pytest.raises(WebSocketDisconnect) as rejected:
+        with client.websocket_connect("/ws/tracking"):
+            pass
+    assert rejected.value.code == 1008
 
 
-def test_websocket_invalid_token_is_rejected():
-    with TestClient(app) as client:
-        with pytest.raises(Exception):
-            with client.websocket_connect("/ws/tracking", headers={"Authorization": "Bearer invalid"}):
-                pass
+def test_websocket_invalid_token_is_rejected(client):
+    with pytest.raises(WebSocketDisconnect) as rejected:
+        with client.websocket_connect("/ws/tracking", headers={"Authorization": "Bearer invalid"}):
+            pass
+    assert rejected.value.code == 1008
 
 
-def test_motorista_websocket_is_rejected():
+def test_motorista_websocket_is_rejected(client):
     driver = _user("motorista1@sistema.com")
-    with TestClient(app) as client:
-        with pytest.raises(Exception):
-            with client.websocket_connect("/ws/tracking", headers=_headers(driver)):
-                pass
+    assert driver is not None
+    with pytest.raises(WebSocketDisconnect) as rejected:
+        with client.websocket_connect("/ws/tracking", headers=_headers(driver)):
+            pass
+    assert rejected.value.code == 1008
 
 
-def test_admin_websocket_is_allowed():
+def test_admin_websocket_is_allowed(client):
     admin = _user("admin@sistema.com")
-    with TestClient(app) as client:
-        with client.websocket_connect("/ws/tracking", headers=_headers(admin)) as websocket:
-            assert websocket is not None
+    assert admin is not None
+    with client.websocket_connect("/ws/tracking", headers=_headers(admin)) as websocket:
+        assert websocket is not None
 
 
 def test_manager_broadcast_is_scoped_by_organization():

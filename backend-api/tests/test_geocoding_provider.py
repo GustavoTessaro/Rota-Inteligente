@@ -1,20 +1,41 @@
 from decimal import Decimal
 
-from app.config import settings
+import httpx
+
+from app.config import Settings, settings
 from app.deps import geocode_address
 from app.models import Endereco
 from app.services.google_maps_service import GoogleMapsService, NominatimService, get_geocoding_service
 
 
-def test_geocoding_provider_defaults_to_nominatim():
-    assert settings.geocoding_provider == "google"
+def test_geocoding_provider_defaults_to_nominatim(monkeypatch):
+    monkeypatch.delenv("GEOCODING_PROVIDER", raising=False)
+    defaults = Settings(_env_file=None)
+    monkeypatch.setattr("app.services.google_maps_service.settings", defaults)
+    assert defaults.geocoding_provider == "nominatim"
     service = get_geocoding_service()
-    assert isinstance(service, GoogleMapsService)
+    assert isinstance(service, NominatimService)
 
 
-def test_nominatim_geocode_returns_valid_coordinates_for_lages():
+def test_nominatim_geocode_returns_valid_coordinates_for_lages(monkeypatch):
+    address = "Rua Heitor Villa Lobos, 225, Lages, SC, 88506-400"
+
+    def fake_get(url, *, params, headers, timeout):
+        assert url == NominatimService.SEARCH_URL
+        assert params["q"] == address
+        assert params["email"] == "teste@example.com"
+        assert headers["User-Agent"]
+        return httpx.Response(200, request=httpx.Request("GET", url), json=[{
+            "lat": "-27.7985",
+            "lon": "-50.3376",
+            "display_name": address,
+            "osm_type": "way",
+            "osm_id": 42,
+        }])
+
+    monkeypatch.setattr("app.services.google_maps_service.httpx.get", fake_get)
     service = NominatimService(email="teste@example.com")
-    result = service.geocode("Rua Heitor Villa Lobos, 225, Lages, SC, 88506-400")
+    result = service.geocode(address)
 
     assert isinstance(result, dict)
     assert result.get("status") == "OK"
@@ -26,18 +47,14 @@ def test_nominatim_geocode_returns_valid_coordinates_for_lages():
 
     assert isinstance(lat, float)
     assert isinstance(lng, float)
-    assert abs(lat + 27.7985) < 1.0
-    assert abs(lng + 50.3376) < 1.0
+    assert lat == -27.7985
+    assert lng == -50.3376
+    assert first["place_id"] == "nominatim:way:42"
 
 
 def test_google_maps_service_is_only_used_for_google_provider(monkeypatch):
-    original_provider = settings.geocoding_provider
-    settings.geocoding_provider = "google"
-    try:
-        service = get_geocoding_service()
-        assert isinstance(service, GoogleMapsService)
-    finally:
-        settings.geocoding_provider = original_provider
+    monkeypatch.setattr(settings, "geocoding_provider", "google")
+    assert isinstance(get_geocoding_service(), GoogleMapsService)
 
 
 def test_geocode_address_ignores_empty_complement_in_query(monkeypatch):

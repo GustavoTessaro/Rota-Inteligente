@@ -1,7 +1,8 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 from app.database import SessionLocal
 from app.models import Endereco, Organizacao, Pedido, Rota, RotaPosicao
@@ -18,7 +19,7 @@ def _seed_organization_with_principal_address(name: str, cnpj: str | None = None
     with SessionLocal() as db:
         org = Organizacao(
             nome=name,
-            cnpj=cnpj or f"{int(datetime.utcnow().timestamp() * 1000) % 10000000000000:014d}",
+            cnpj=cnpj or f"{int(datetime.now(timezone.utc).timestamp() * 1000) % 10000000000000:014d}",
             email=f"{name.lower().replace(' ', '.')}@teste.com",
             telefone="47999999999",
             endereco="",
@@ -116,7 +117,7 @@ def test_route_rejects_organization_without_principal_address(client: TestClient
     with SessionLocal() as db:
         org = Organizacao(
             nome="Operação sem principal",
-            cnpj=f"{int(datetime.utcnow().timestamp() * 1000) % 10000000000000:014d}",
+            cnpj=f"{int(datetime.now(timezone.utc).timestamp() * 1000) % 10000000000000:014d}",
             email="semprincipal@teste.com",
             telefone="47988888888",
             endereco="",
@@ -191,7 +192,7 @@ def test_route_lifecycle_and_tracking_integration(client: TestClient, admin_head
             "veiculo_id": vehicle["id"],
             "motorista_id": driver["id"],
             "status": "PLANEJADA",
-            "data_planejada": datetime.utcnow().replace(microsecond=0).isoformat(),
+            "data_planejada": datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0).isoformat(),
             "pedido_ids": [delivery["pedido_id"]],
             "pontos_coleta_ids": [organization["id"]],
         },
@@ -230,7 +231,7 @@ def test_route_lifecycle_and_tracking_integration(client: TestClient, admin_head
             json={
                 "latitude": -23.55052,
                 "longitude": -46.633308,
-                "timestamp": datetime.utcnow().replace(microsecond=0).isoformat(),
+                "timestamp": datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0).isoformat(),
                 "velocidade": 45.5,
                 "provider": "gps",
                 "veiculo_id": vehicle["id"],
@@ -244,7 +245,7 @@ def test_route_lifecycle_and_tracking_integration(client: TestClient, admin_head
 
     with SessionLocal() as db:
         persisted = db.scalar(
-            db.query(RotaPosicao).filter(RotaPosicao.rota_id == route["id"]).order_by(RotaPosicao.id.desc())
+            select(RotaPosicao).where(RotaPosicao.rota_id == route["id"]).order_by(RotaPosicao.id.desc()).limit(1)
         )
         assert persisted is not None
         assert persisted.veiculo_id == vehicle["id"]

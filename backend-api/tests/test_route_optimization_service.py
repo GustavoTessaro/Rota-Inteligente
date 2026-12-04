@@ -6,9 +6,19 @@ from app.services import google_route_optimization_service as service_module
 from app.services.google_route_optimization_service import GoogleRouteOptimizationService
 
 
-def test_service_account_path_is_resolved_from_repo_root(monkeypatch):
-    rel = Path("backend-api") / "secrets" / "gmp-demo-project-938388767-2b753ed1c56d.json"
+def test_service_account_path_is_resolved_from_repo_root(monkeypatch, tmp_path):
+    repo_root = tmp_path / "repo"
+    module_path = repo_root / "backend-api" / "app" / "services" / "google_route_optimization_service.py"
+    other_dir = tmp_path / "working-directory"
+    other_dir.mkdir()
+    monkeypatch.chdir(other_dir)
+    monkeypatch.setattr(service_module, "__file__", str(module_path))
+    rel = Path("backend-api") / "fixtures" / "service-account-test.json"
+    account = repo_root / rel
+    account.parent.mkdir(parents=True)
+    account.write_text("{}", encoding="utf-8")
     svc = GoogleRouteOptimizationService(service_account_file=str(rel), endpoint=None)
+    assert Path(svc.sa_file) == account
     assert Path(svc.sa_file).is_file()
 
 
@@ -155,8 +165,8 @@ def test_optimize_calls_endpoint(monkeypatch, tmp_path):
 
         def refresh(self, req):
             self.token = 'ya29.fake'
-            from datetime import datetime, timedelta
-            self.expiry = datetime.utcnow() + timedelta(seconds=3600)
+            from datetime import datetime, timedelta, timezone
+            self.expiry = datetime.now(timezone.utc) + timedelta(seconds=3600)
 
     # Monkeypatch google-auth credential loading if available in the service module
     try:
@@ -342,5 +352,3 @@ def test_fallback_is_explicit_and_does_not_claim_optimization(monkeypatch):
     assert result["optimized_order"] == [0, 1, 2, 3, 4]
     assert result["provider"] == "FALLBACK"
     assert result["optimized"] is False
-
- 

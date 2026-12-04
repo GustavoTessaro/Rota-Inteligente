@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+import pytest
 from sqlalchemy import select
 
 from app import seed_homologacao
@@ -11,6 +12,8 @@ DEMO_ROUTE_NAMES = {
     "Rota Demonstração - Escolha Rápida",
     "Rota Demonstração - Escolha Curta",
 }
+
+pytestmark = pytest.mark.with_demo_routes
 
 
 def _fake_geocode(db, address):

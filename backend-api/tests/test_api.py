@@ -1,3 +1,6 @@
+from route_alternative_helpers import select_alternative
+
+
 def test_login_and_dashboard(client, admin_headers):
     response = client.get("/api/relatorios/dashboard", headers=admin_headers)
     assert response.status_code == 200
@@ -707,7 +710,7 @@ def test_update_route_status_and_history(client, admin_headers):
         },
     )
     assert create_response.status_code == 201
-    rota = create_response.json()
+    rota = select_alternative(client, create_response.json())
 
     confirm_response = client.patch(
         f'/api/rotas/{rota["id"]}/confirmar-carga',
@@ -725,7 +728,7 @@ def test_update_route_status_and_history(client, admin_headers):
             "progresso_percentual": 10,
         },
     )
-    assert response.status_code == 200
+    assert response.status_code == 200, response.text
     assert response.json()["status"] == "EM_EXECUCAO"
 
     history = client.get(f'/api/rotas/{rota["id"]}/historico', headers=admin_headers).json()

@@ -5,6 +5,7 @@ from sqlalchemy import select
 
 from app.database import SessionLocal
 from app.models import Entrega, Organizacao, Perfil, Rota, RotaEntrega, StatusEntrega, StatusRota, Usuario
+from route_alternative_helpers import add_route_alternative
 
 
 def _login(client, email, password="123456"):
@@ -26,15 +27,22 @@ def test_new_route_start_and_completion_keep_timestamp_order(client, admin_heade
             carga_confirmada=True,
         )
         delivery = db.scalar(select(Entrega).where(Entrega.entregador_id == driver.id, Entrega.status == StatusEntrega.AGUARDANDO_COLETA).order_by(Entrega.id))
-        if delivery is not None:
-            route.entregas = [RotaEntrega(entrega_id=delivery.id, ordem_visita=1, sequencia_otimizada=1)]
+        assert delivery is not None
+        route.entregas = [RotaEntrega(entrega_id=delivery.id, ordem_visita=1, sequencia_otimizada=1)]
         db.add(route)
+        alternative_id = add_route_alternative(db, route)
         db.commit()
         db.refresh(route)
         route_id = route.id
         email = driver.email
 
     headers = _login(client, email)
+    selected = client.post(
+        f"/api/rotas/{route_id}/selecionar-alternativa",
+        headers=headers,
+        json={"alternativa_id": alternative_id},
+    )
+    assert selected.status_code == 200, selected.text
     started = client.patch(f"/api/rotas/{route_id}/status", headers=headers, json={"status": "EM_EXECUCAO"})
     assert started.status_code == 200, started.text
     finished = client.patch(f"/api/rotas/{route_id}/status", headers=headers, json={"status": "FINALIZADA"})

@@ -7,6 +7,7 @@ from sqlalchemy import select
 from app.database import SessionLocal
 from app.deps import ensure_delivery_can_be_routed
 from app.models import Cliente, Endereco, Entrega, Organizacao, Pedido, Perfil, Rota, RotaEntrega, StatusEntrega, StatusRota, Usuario
+from route_alternative_helpers import add_route_alternative
 
 
 def _login(client, email, password="123456"):
@@ -112,13 +113,21 @@ def test_route_with_only_terminal_deliveries_cannot_start(client, admin_headers)
         db.add(route)
         db.flush()
         delivery = _create_delivery(db, driver, address, order, StatusEntrega.NAO_ENTREGUE)
-        db.add(RotaEntrega(rota_id=route.id, entrega_id=delivery.id, ordem_visita=1, sequencia_otimizada=1))
+        route.entregas.append(RotaEntrega(entrega_id=delivery.id, ordem_visita=1, sequencia_otimizada=1))
+        alternative_id = add_route_alternative(db, route)
         db.commit()
         route_id = route.id
 
+    headers = _login(client, driver.email)
+    selected = client.post(
+        f"/api/rotas/{route_id}/selecionar-alternativa",
+        headers=headers,
+        json={"alternativa_id": alternative_id},
+    )
+    assert selected.status_code == 200, selected.text
     response = client.patch(
         f"/api/rotas/{route_id}/status",
-        headers=_login(client, driver.email),
+        headers=headers,
         json={"status": "EM_EXECUCAO"},
     )
     assert response.status_code == 422, response.text
