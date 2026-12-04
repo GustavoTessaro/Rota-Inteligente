@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from .config import settings
@@ -29,3 +29,14 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+def lock_rows_for_update(db: Session, model, ids):
+    # Acquire row locks in ascending order to keep concurrent operations consistent.
+    for item_id in sorted(set(ids)):
+        db.scalar(
+            select(model.id)
+            .where(model.id == item_id)
+            .with_hint(model, "WITH (UPDLOCK, HOLDLOCK)", dialect_name="mssql")
+            .with_for_update()
+        )

@@ -132,9 +132,9 @@ def test_atomic_completion_creates_receipt_and_updates_delivery_order_and_route(
         assert route.progresso_percentual == 100
         assert route.historico[-1].alterado_por == route.motorista_id
         assert db.scalar(select(HistoricoEntrega).where(HistoricoEntrega.entrega_id == delivery.id)) is not None
-        from app.routers.rotas import _serialize_route_for_driver
+        from app.services.driver_route_view import serialize_route_for_driver
 
-        route_payload = _serialize_route_for_driver(db, route)
+        route_payload = serialize_route_for_driver(db, route)
         receipt_payload = next(
             item["comprovante"] for item in route_payload["entregas"]
             if item["entrega_id"] == delivery.id

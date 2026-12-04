@@ -4,15 +4,12 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..deps import (
-    TERMINAL_DELIVERY_STATUSES,
-    apply_delivery_status,
     commit,
     delivery_roles,
     ensure_address_organization,
     get_or_404,
     get_scoped_delivery,
     get_scoped_order,
-    lock_route_planning_rows,
     report_organization_scope,
     staff,
     validate_driver_organization,
@@ -42,6 +39,12 @@ from ..schemas import (
     OcorrenciaOut,
 )
 from ..security import current_user
+from ..services.route_lifecycle import (
+    TERMINAL_DELIVERY_STATUSES,
+    apply_delivery_status,
+    lock_delivery_transition,
+    ordered_route_stops,
+)
 
 router = APIRouter(prefix="/entregas")
 
@@ -170,37 +173,15 @@ def _ensure_current_route_stop(db: Session, delivery_id: int, user: Usuario):
     )
     if route is None:
         raise HTTPException(403, "Entrega não pertence à rota ativa do motorista")
-    ordered_entries = sorted(
-        route.entregas,
-        key=lambda entry: (
-            entry.sequencia_otimizada
-            if entry.sequencia_otimizada is not None
-            else (entry.ordem_visita or 0),
-            entry.id,
-        ),
-    )
     current_entry = next(
         (
-            entry for entry in ordered_entries
+            entry for entry in ordered_route_stops(route)
             if entry.entrega and entry.entrega.status not in TERMINAL_DELIVERY_STATUSES
         ),
         None,
     )
     if current_entry is None or current_entry.entrega_id != delivery_id:
         raise HTTPException(409, "A entrega informada não é a parada atual da rota")
-
-
-def _lock_delivery_transition(db: Session, delivery: Entrega):
-    # Serialize the read/recalculate step for deliveries sharing an order or route.
-    lock_route_planning_rows(db, Pedido, [delivery.pedido_id])
-    route_ids = db.scalars(
-        select(Rota.id)
-        .join(RotaEntrega, RotaEntrega.rota_id == Rota.id)
-        .where(RotaEntrega.entrega_id == delivery.id)
-        .where(Rota.status.in_({StatusRota.EM_EXECUCAO, StatusRota.PAUSADA, StatusRota.PRONTA}))
-    ).all()
-    lock_route_planning_rows(db, Rota, route_ids)
-    db.refresh(delivery)
 
 
 @router.patch("/{delivery_id}/status", response_model=EntregaOut)
@@ -211,7 +192,7 @@ def update_delivery_status(
     user: Usuario = Depends(delivery_roles),
 ):
     delivery = get_scoped_delivery(db, delivery_id, user)
-    _lock_delivery_transition(db, delivery)
+    lock_delivery_transition(db, delivery)
     if user.perfil == Perfil.MOTORISTA and delivery.entregador_id != user.id:
         raise HTTPException(403, "Entrega não atribuída ao usuário")
     if delivery.status == StatusEntrega.CANCELADA and user.perfil != Perfil.ADMIN:
@@ -235,7 +216,7 @@ def complete_delivery_with_receipt(
     user: Usuario = Depends(delivery_roles),
 ):
     delivery = get_scoped_delivery(db, delivery_id, user)
-    _lock_delivery_transition(db, delivery)
+    lock_delivery_transition(db, delivery)
     if user.perfil == Perfil.MOTORISTA:
         _ensure_current_route_stop(db, delivery_id, user)
     if delivery.status in {

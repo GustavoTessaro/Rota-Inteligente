@@ -23,7 +23,6 @@ from .routers import (
 )
 from .seed import seed_database
 from .tracking import TrackingConnection, manager
-from .database import SessionLocal
 from .models import Perfil
 from .security import authenticate_token
 

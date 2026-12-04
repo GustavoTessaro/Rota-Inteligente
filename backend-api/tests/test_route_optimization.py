@@ -15,7 +15,7 @@ from app.config import settings
 def _generate_single_order_route(client: TestClient, admin_headers: dict, order: dict, status: str = "PRONTA", expected_status: int = 201) -> dict | None:
     organizations = client.get("/api/organizacoes?limit=10&offset=0", headers=admin_headers).json()
     organization = next(item for item in organizations if item.get("endereco_id"))
-    with patch("app.routers.rotas.RouteOptimizationService.optimize_route", return_value={
+    with patch("app.services.route_optimization.GoogleMapsService.optimize_route", return_value={
         "optimized_order": [0],
         "ordered_waypoints": [{"lat": -27.811516, "lng": -50.319300}],
         "distance_meters": 1000,
@@ -203,7 +203,7 @@ def _create_route_with_delivery(client: TestClient, admin_headers: dict) -> dict
             address.longitude = Decimal("-46.633308")
             db.commit()
 
-    with patch("app.routers.rotas.RouteOptimizationService.optimize_route", return_value={
+    with patch("app.services.route_optimization.GoogleMapsService.optimize_route", return_value={
         "optimized_order": [0],
         "ordered_waypoints": [{"lat": -23.550520, "lng": -46.633308}],
         "distance_meters": 1000,
@@ -232,7 +232,7 @@ def test_generate_route_optimizes_and_persists_metrics(client: TestClient, admin
     route = _create_route_with_delivery(client, admin_headers)
     fresh_order = _fresh_order(client, admin_headers)
 
-    with patch("app.routers.rotas.RouteOptimizationService.optimize_route", return_value={
+    with patch("app.services.route_optimization.GoogleMapsService.optimize_route", return_value={
         "optimized_order": [0],
         "ordered_waypoints": [{"lat": -23.550520, "lng": -46.633308, "label": "Parada 1"}],
         "distance_meters": 1200,
@@ -290,7 +290,7 @@ def test_optimize_route_requires_deliveries(client: TestClient, admin_headers: d
 def test_optimize_route_does_not_commit_official_result_before_selection(client: TestClient, admin_headers: dict) -> None:
     route = _create_route_with_delivery(client, admin_headers)
 
-    with patch("app.routers.rotas.RouteOptimizationService.optimize_route", return_value={
+    with patch("app.services.route_optimization.GoogleMapsService.optimize_route", return_value={
         "optimized_order": [0],
         "ordered_waypoints": [{"lat": -23.550520, "lng": -46.633308, "label": "Parada 1"}],
         "distance_meters": 1200,
@@ -350,7 +350,7 @@ def test_optimize_route_geocodes_missing_coordinates(client: TestClient, admin_h
         {"geocode": lambda self, query: {"results": [{"geometry": {"location": {"lat": -23.550520, "lng": -46.633308}}}]}}
     )
 
-    with patch("app.routers.rotas.get_geocoding_service", return_value=fake_service()) as geocode_mock, patch("app.routers.rotas.RouteOptimizationService.optimize_route", return_value={
+    with patch("app.services.route_optimization.get_geocoding_service", return_value=fake_service()) as geocode_mock, patch("app.services.route_optimization.GoogleMapsService.optimize_route", return_value={
         "optimized_order": [0],
         "ordered_waypoints": [{"lat": -23.550520, "lng": -46.633308, "label": "Parada 1"}],
         "distance_meters": 1000,
@@ -372,7 +372,7 @@ def test_optimize_route_requires_coordinates(client: TestClient, admin_headers: 
     order = _fresh_order(client, admin_headers)
     organizations = client.get("/api/organizacoes", headers=admin_headers).json()
     organization = next(item for item in organizations if item.get("endereco_id"))
-    with patch("app.routers.rotas.RouteOptimizationService.optimize_route", return_value={
+    with patch("app.services.route_optimization.GoogleMapsService.optimize_route", return_value={
         "optimized_order": [0],
         "ordered_waypoints": [{"lat": -23.55, "lng": -46.63}],
         "distance_meters": 1000,
@@ -405,7 +405,7 @@ def test_optimize_route_requires_coordinates(client: TestClient, admin_headers: 
             address.longitude = None
         db.commit()
     fake_geocoder = type("FakeGeocoder", (), {"geocode": lambda self, query: {"results": []}})()
-    with patch("app.routers.rotas.get_geocoding_service", return_value=fake_geocoder), patch("app.routers.rotas._resolve_address_coordinates", return_value=None):
+    with patch("app.services.route_optimization.get_geocoding_service", return_value=fake_geocoder), patch("app.services.route_optimization.resolve_address_coordinates", return_value=None):
         response = client.post(f"/api/rotas/{route_id}/otimizar", headers=admin_headers)
     assert response.status_code == 422
     assert "coordenada" in response.json()["detail"].lower()

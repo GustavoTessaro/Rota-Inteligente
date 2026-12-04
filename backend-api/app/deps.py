@@ -1,4 +1,3 @@
-from datetime import datetime
 from decimal import Decimal
 
 from fastapi import HTTPException
@@ -6,27 +5,19 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from .database import get_db
 from .models import (
-    ComprovanteEntrega,
     Entrega,
-    HistoricoEntrega,
-    Ocorrencia,
     Organizacao,
     Pedido,
-    PedidoItem,
     Perfil,
     Rota,
     RotaEntrega,
-    RotaHistorico,
     StatusEntrega,
     StatusPedido,
     StatusRota,
-    TipoEventoRota,
     Usuario,
     Veiculo,
     Endereco,
-    now as current_time,
 )
 from .security import require_roles
 from .services.google_maps_service import get_geocoding_service
@@ -45,18 +36,6 @@ ACTIVE_ROUTE_STATUSES = {
     StatusRota.PRONTA,
     StatusRota.EM_EXECUCAO,
     StatusRota.PAUSADA,
-}
-
-TERMINAL_DELIVERY_STATUSES = {
-    StatusEntrega.ENTREGUE,
-    StatusEntrega.NAO_ENTREGUE,
-    StatusEntrega.CANCELADA,
-}
-
-PENDING_DELIVERY_STATUSES = {
-    StatusEntrega.AGUARDANDO_COLETA,
-    StatusEntrega.COLETADA,
-    StatusEntrega.EM_ROTA,
 }
 
 PLANNABLE_DELIVERY_STATUSES = {StatusEntrega.AGUARDANDO_COLETA}
@@ -78,17 +57,6 @@ def commit(db: Session):
     except Exception as exc:
         db.rollback()
         raise HTTPException(500, "Não foi possível persistir a operação") from exc
-
-
-def lock_route_planning_rows(db: Session, model, ids):
-    # All planners take the same locks in ascending order before checking links.
-    for item_id in sorted(set(ids)):
-        db.scalar(
-            select(model.id)
-            .where(model.id == item_id)
-            .with_hint(model, "WITH (UPDLOCK, HOLDLOCK)", dialect_name="mssql")
-            .with_for_update()
-        )
 
 
 def validate_driver(db: Session, driver_id: int) -> Usuario:
@@ -281,89 +249,6 @@ def ensure_no_other_active_route(db: Session, delivery: Entrega, route_id: int |
     active_route = db.scalar(statement)
     if active_route is not None:
         raise HTTPException(422, f"Entrega {delivery.id} já está vinculada à rota ativa {active_route}")
-
-
-def route_has_pending_deliveries(db: Session, rota: Rota) -> bool:
-    for entry in rota.entregas:
-        deliver = db.get(Entrega, entry.entrega_id)
-        if deliver is None:
-            continue
-        if deliver.status not in TERMINAL_DELIVERY_STATUSES:
-            return True
-    return False
-
-
-def recalculate_route_progress(db: Session, rota: Rota) -> int:
-    total = len(rota.entregas or [])
-    if total == 0:
-        rota.progresso_percentual = 0
-        return 0
-
-    processed = 0
-    for entry in rota.entregas:
-        deliver = db.get(Entrega, entry.entrega_id)
-        if deliver is not None and deliver.status in TERMINAL_DELIVERY_STATUSES:
-            processed += 1
-
-    rota.progresso_percentual = min(100, int(round((processed / total) * 100)))
-    return rota.progresso_percentual
-
-
-def finalize_route_if_complete(db: Session, rota: Rota, user_id: int):
-    if rota.status in {StatusRota.FINALIZADA, StatusRota.CANCELADA}:
-        return False
-    if rota.status not in {StatusRota.EM_EXECUCAO, StatusRota.PAUSADA}:
-        return False
-    if route_has_pending_deliveries(db, rota):
-        return False
-
-    previous_status = rota.status
-    rota.status = StatusRota.FINALIZADA
-    rota.progresso_percentual = 100
-    if rota.data_conclusao is None:
-        rota.data_conclusao = current_time()
-    rota.historico.append(RotaHistorico(
-        evento=TipoEventoRota.FINALIZADA,
-        status_anterior=previous_status.value if previous_status else None,
-        status_novo=StatusRota.FINALIZADA.value,
-        observacao="Rota concluída automaticamente após processamento de todas as entregas",
-        entrega_id=None,
-        alterado_por=user_id,
-    ))
-    return True
-
-
-def apply_delivery_status(db: Session, delivery: Entrega, new_status: StatusEntrega, observation: str | None, user_id: int):
-    if delivery.status == StatusEntrega.ENTREGUE and new_status != StatusEntrega.ENTREGUE:
-        raise HTTPException(422, "Entrega ENTREGUE não pode voltar a um estado operacional")
-    previous = delivery.status
-    delivery.status = new_status
-    if new_status == StatusEntrega.COLETADA and not delivery.data_coleta:
-        delivery.data_coleta = current_time()
-    if new_status == StatusEntrega.ENTREGUE:
-        delivery.data_entrega = current_time()
-        order = delivery.pedido
-        relevant = db.scalars(select(Entrega).where(Entrega.pedido_id == order.id)).all()
-        if relevant and all(item.status in TERMINAL_DELIVERY_STATUSES for item in relevant):
-            order.status = StatusPedido.FINALIZADO
-    db.add(HistoricoEntrega(
-        entrega_id=delivery.id,
-        status_anterior=previous.value,
-        status_novo=new_status.value,
-        observacao=observation,
-        alterado_por=user_id,
-    ))
-
-    route = db.scalar(
-        select(Rota)
-        .join(RotaEntrega, RotaEntrega.rota_id == Rota.id)
-        .where(RotaEntrega.entrega_id == delivery.id)
-        .where(Rota.status.in_({StatusRota.EM_EXECUCAO, StatusRota.PAUSADA, StatusRota.PRONTA}))
-        .limit(1)
-    )
-    if route is not None:
-        recalculate_route_progress(db, route)
-        finalize_route_if_complete(db, route, user_id)
 
 
 def geocode_address(db: Session, endereco: Endereco) -> dict:

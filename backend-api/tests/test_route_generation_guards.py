@@ -102,7 +102,7 @@ def test_new_route_rejects_existing_non_plannable_delivery(client, admin_headers
         "pedido_ids": [order_id],
         "pontos_coleta_ids": [organization.id],
     }
-    with patch("app.routers.rotas._resolve_address_coordinates", return_value={"latitude": -23.55, "longitude": -46.63}):
+    with patch("app.routers.rotas.resolve_address_coordinates", return_value={"latitude": -23.55, "longitude": -46.63}):
         response = client.post("/api/rotas/gerar", headers=admin_headers, json=payload)
     assert response.status_code == 422, response.text
     assert delivery_id not in [item.get("entrega_id") for item in response.json().get("entregas", [])]

@@ -62,6 +62,7 @@ def client(monkeypatch, request):
         monkeypatch.setattr(seed, "_ensure_demo_routes", lambda db: None)
     monkeypatch.setattr("app.deps.get_geocoding_service", FixtureGeocoder)
     monkeypatch.setattr("app.routers.rotas.get_geocoding_service", FixtureGeocoder)
+    monkeypatch.setattr("app.services.route_optimization.get_geocoding_service", FixtureGeocoder)
     with TestClient(app) as test_client:
         yield test_client
 

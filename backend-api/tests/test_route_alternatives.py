@@ -104,7 +104,7 @@ def test_selected_alternative_allows_route_to_start_after_load_confirmation(clie
 
 
 def test_equivalence_comparison_is_deterministic():
-    from app.routers.rotas import _alternatives_are_equivalent
+    from app.services.route_optimization import alternatives_are_equivalent
 
     first = RotaAlternativa(
         criterio=CriterioAlternativaRota.MAIS_RAPIDA,
@@ -121,6 +121,6 @@ def test_equivalence_comparison_is_deterministic():
         sequencia_json="[1, 2]",
     )
 
-    assert _alternatives_are_equivalent([first, second]) is True
+    assert alternatives_are_equivalent([first, second]) is True
     second.route_geometry = "different"
-    assert _alternatives_are_equivalent([first, second]) is False
+    assert alternatives_are_equivalent([first, second]) is False
