@@ -3,7 +3,7 @@ from decimal import Decimal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select
+from sqlalchemy import select, true
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -56,7 +56,7 @@ def create_order(
         if address.cliente_id != data.cliente_id:
             raise HTTPException(422, "Endereço de entrega deve pertencer ao cliente do pedido")
     product_ids = [item.produto_id for item in data.itens]
-    products = db.scalars(select(Produto).where(Produto.id.in_(product_ids), Produto.ativo.is_(True))).all()
+    products = db.scalars(select(Produto).where(Produto.id.in_(product_ids), Produto.ativo == true())).all()
     if len(set(product_ids)) != len(products):
         raise HTTPException(422, "Um ou mais produtos não existem ou estão inativos")
     total = sum((item.valor_unitario * item.quantidade for item in data.itens), Decimal("0"))
@@ -95,7 +95,7 @@ def update_order(order_id: int, data: PedidoCreate, db: Session = Depends(get_db
         if address.cliente_id != data.cliente_id:
             raise HTTPException(422, "Endereço de entrega deve pertencer ao cliente do pedido")
     product_ids = [item.produto_id for item in data.itens]
-    products = db.scalars(select(Produto).where(Produto.id.in_(product_ids), Produto.ativo.is_(True))).all()
+    products = db.scalars(select(Produto).where(Produto.id.in_(product_ids), Produto.ativo == true())).all()
     if len(set(product_ids)) != len(products):
         raise HTTPException(422, "Um ou mais produtos não existem ou estão inativos")
     order.cliente_id = data.cliente_id

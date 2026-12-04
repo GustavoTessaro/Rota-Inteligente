@@ -7,7 +7,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.encoders import jsonable_encoder
-from sqlalchemy import case, select
+from sqlalchemy import case, select, true
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -680,7 +680,8 @@ def get_current_driver_route(
                     (Rota.status == StatusRota.AGUARDANDO_VEICULO, 1),
                     else_=0,
                 ).desc(),
-                Rota.data_inicio.desc().nullslast(),
+                case((Rota.data_inicio.is_(None), 1), else_=0),
+                Rota.data_inicio.desc(),
                 Rota.criado_em.desc(),
             )
         )
@@ -783,7 +784,7 @@ def get_driver_daily_summary(db: Session = Depends(get_db), user: Usuario = Depe
     if vehicle is None:
         vehicle = db.scalar(
             select(Veiculo)
-            .where(Veiculo.motorista_id == user.id, Veiculo.ativo.is_(True))
+            .where(Veiculo.motorista_id == user.id, Veiculo.ativo == true())
             .order_by(Veiculo.id)
         )
 

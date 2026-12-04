@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import func, select
+from sqlalchemy import func, select, true
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -33,8 +33,8 @@ def dashboard(db: Session = Depends(get_db), user: Usuario = Depends(current_use
     )
     delayed = db.scalar(delayed_query) or 0
     route_filters = [Rota.status == StatusRota.EM_EXECUCAO]
-    vehicle_filters = [Veiculo.status == StatusVeiculo.DISPONIVEL, Veiculo.ativo.is_(True)]
-    driver_filters = [Usuario.perfil == Perfil.MOTORISTA, Usuario.ativo.is_(True)]
+    vehicle_filters = [Veiculo.status == StatusVeiculo.DISPONIVEL, Veiculo.ativo == true()]
+    driver_filters = [Usuario.perfil == Perfil.MOTORISTA, Usuario.ativo == true()]
     if organization_id is not None:
         route_filters.append(Rota.organizacao_id == organization_id)
         vehicle_filters.append(Veiculo.organizacao_id == organization_id)

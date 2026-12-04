@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, select
+from sqlalchemy import func, select, true
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -25,7 +25,7 @@ def _ensure_another_admin_exists(db: Session, target: Usuario, action: str) -> N
             connection.exec_driver_sql("BEGIN IMMEDIATE")
     active_admins = db.scalars(
         select(Usuario.id)
-        .where(Usuario.perfil == Perfil.ADMIN, Usuario.ativo.is_(True))
+        .where(Usuario.perfil == Perfil.ADMIN, Usuario.ativo == true())
         .order_by(Usuario.id)
         .with_for_update()
         .with_hint(Usuario, "WITH (UPDLOCK, HOLDLOCK)", dialect_name="mssql")

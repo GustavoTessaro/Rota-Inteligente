@@ -3,7 +3,7 @@ from __future__ import annotations
 from decimal import Decimal
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import select, true
 from sqlalchemy.orm import Session
 
 from .database import Base, SessionLocal, engine
@@ -233,7 +233,7 @@ def prepare_tracking_homologacao(db: Session) -> dict[str, object]:
     organization_a = _find_required(db, Organizacao, SCENARIOS["A"]["organization"], "nome")
     organization_b = _find_required(db, Organizacao, SCENARIOS["B"]["organization"], "nome")
     creator = _find_required(db, Usuario, "admin@sistema.com", "email")
-    product = db.scalar(select(Produto).where(Produto.ativo.is_(True)).order_by(Produto.id))
+    product = db.scalar(select(Produto).where(Produto.ativo == true()).order_by(Produto.id))
     if product is None:
         raise RuntimeError("É necessário possuir pelo menos um produto ativo")
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import select, true
 from sqlalchemy.orm import Session
 
 from .database import Base, SessionLocal, engine
@@ -255,7 +255,7 @@ def prepare_homologacao(db: Session) -> dict[str, object]:
     driver = _ensure_driver(db, organization)
     vehicle = _ensure_vehicle(db, organization, driver)
     creator = db.scalar(select(Usuario).where(Usuario.perfil == Perfil.ADMIN).order_by(Usuario.id))
-    product = db.scalar(select(Produto).where(Produto.ativo.is_(True)).order_by(Produto.id))
+    product = db.scalar(select(Produto).where(Produto.ativo == true()).order_by(Produto.id))
     if creator is None or product is None:
         raise RuntimeError("Seed normal precisa criar um administrador e pelo menos um produto")
 
