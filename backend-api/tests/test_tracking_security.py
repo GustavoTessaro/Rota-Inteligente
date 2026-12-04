@@ -9,7 +9,7 @@ from starlette.websockets import WebSocketDisconnect
 from app.database import SessionLocal
 from app.models import Endereco, Entrega, Organizacao, Perfil, Pedido, Rota, RotaEntrega, RotaPosicao, StatusEntrega, StatusRota, Usuario, Veiculo
 from app.security import create_token
-from app.tracking import manager
+from app.tracking import TrackingConnection, manager
 
 
 @pytest.fixture(autouse=True)
@@ -117,8 +117,8 @@ def test_manager_broadcast_is_scoped_by_organization():
         async def send_json(self, message):
             self.sent += 1
 
-    manager_a = type("Connection", (), {"websocket": Socket(), "perfil": Perfil.GESTOR, "organizacao_id": 1})()
-    manager_b = type("Connection", (), {"websocket": Socket(), "perfil": Perfil.GESTOR, "organizacao_id": 2})()
+    manager_a = TrackingConnection(Socket(), 1, Perfil.GESTOR, 1)
+    manager_b = TrackingConnection(Socket(), 1, Perfil.GESTOR, 2)
     manager.active_connections.extend([manager_a, manager_b])
     asyncio.run(manager.broadcast({"type": "rota_posicao", "payload": {}}, organization_id=1))
     assert manager_a.websocket.sent == 1
@@ -133,9 +133,9 @@ def test_broadcast_reaches_admin_and_matching_manager_only():
         async def send_json(self, message):
             self.messages.append(message)
 
-    admin = type("Connection", (), {"websocket": Socket(), "perfil": Perfil.ADMIN, "organizacao_id": None})()
-    manager_a = type("Connection", (), {"websocket": Socket(), "perfil": Perfil.GESTOR, "organizacao_id": 3})()
-    manager_b = type("Connection", (), {"websocket": Socket(), "perfil": Perfil.GESTOR, "organizacao_id": 2})()
+    admin = TrackingConnection(Socket(), 1, Perfil.ADMIN, None)
+    manager_a = TrackingConnection(Socket(), 1, Perfil.GESTOR, 3)
+    manager_b = TrackingConnection(Socket(), 1, Perfil.GESTOR, 2)
     message = {"type": "rota_posicao", "payload": {"rota_id": 10, "motorista_id": 4, "veiculo_id": 1}}
     manager.active_connections.extend([admin, manager_a, manager_b])
 

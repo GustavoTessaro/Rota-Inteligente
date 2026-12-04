@@ -98,7 +98,7 @@ def ensure_vehicle_access_scope(user: Usuario, vehicle: Veiculo):
             raise HTTPException(403, "Acesso negado ao veículo de outra organização")
         return
     if user.perfil == Perfil.MOTORISTA:
-        if vehicle.motorista_id != user.id:
+        if vehicle.motorista_id != user.id or vehicle.organizacao_id != user.organizacao_id:
             raise HTTPException(403, "Acesso negado ao veículo de outro motorista")
         return
     raise HTTPException(403, "Perfil sem permissão para esta operação")
@@ -139,6 +139,49 @@ def report_organization_scope(user: Usuario) -> int | None:
     raise HTTPException(403, "Perfil sem permissão para esta operação")
 
 
+def ensure_organization_access(user: Usuario, organization_id: int | None) -> None:
+    scope = report_organization_scope(user)
+    if scope is not None and scope != organization_id:
+        raise HTTPException(403, "Acesso negado a recurso de outra organização")
+
+
+def address_outside_organization(organization_id: int | None):
+    other_organizations = select(Organizacao.id).where(Organizacao.endereco_id == Endereco.id)
+    owned_by_another = Endereco.organizacao_id.is_not(None)
+    if organization_id is not None:
+        other_organizations = other_organizations.where(Organizacao.id != organization_id)
+        owned_by_another = owned_by_another & (Endereco.organizacao_id != organization_id)
+    return owned_by_another | other_organizations.exists()
+
+
+def ensure_address_organization(db: Session, address: Endereco, organization_id: int | None) -> None:
+    if db.scalar(select(Endereco.id).where(Endereco.id == address.id, address_outside_organization(organization_id))) is not None:
+        raise HTTPException(422, "Endereço pertence a outra organização")
+
+
+def get_scoped_order(db: Session, order_id: int, user: Usuario) -> Pedido:
+    order = get_or_404(db, Pedido, order_id)
+    ensure_organization_access(user, order.organizacao_id)
+    return order
+
+
+def get_scoped_delivery(db: Session, delivery_id: int, user: Usuario) -> Entrega:
+    delivery = get_or_404(db, Entrega, delivery_id)
+    if user.perfil == Perfil.MOTORISTA:
+        if delivery.entregador_id != user.id or delivery.pedido.organizacao_id not in (None, user.organizacao_id):
+            raise HTTPException(403, "Entrega não atribuída ao usuário")
+    else:
+        ensure_organization_access(user, delivery.pedido.organizacao_id)
+    return delivery
+
+
+def validate_driver_organization(db: Session, driver_id: int, organization_id: int | None) -> Usuario:
+    driver = validate_driver(db, driver_id)
+    if organization_id is not None and driver.organizacao_id != organization_id:
+        raise HTTPException(422, "Motorista deve pertencer à organização do recurso")
+    return driver
+
+
 def ensure_user_management_scope(current: Usuario, target: Usuario):
     if current.perfil == Perfil.ADMIN:
         return
@@ -168,7 +211,7 @@ def ensure_route_access_scope(user: Usuario, rota: Rota):
             raise HTTPException(403, "Acesso negado à rota de outra organização")
         return
     if user.perfil == Perfil.MOTORISTA:
-        if rota.motorista_id != user.id:
+        if rota.motorista_id != user.id or rota.organizacao_id != user.organizacao_id:
             raise HTTPException(403, "Acesso negado à rota de outro motorista")
         return
     raise HTTPException(403, "Perfil sem permissão para esta operação")
@@ -187,13 +230,16 @@ def ensure_route_payload_scope(user: Usuario, data):
     raise HTTPException(403, "Perfil sem permissão para esta operação")
 
 
-def validate_route_delivery_entries(db: Session, route_data):
+def validate_route_delivery_entries(db: Session, route_data, user: Usuario):
     entrega_ids = set()
     for entry in route_data.entregas:
         if entry.entrega_id in entrega_ids:
             raise HTTPException(422, "Uma entrega só pode ser adicionada uma vez à rota")
         entrega_ids.add(entry.entrega_id)
         entrega = get_or_404(db, Entrega, entry.entrega_id)
+        ensure_organization_access(user, entrega.pedido.organizacao_id)
+        if entrega.pedido.organizacao_id not in (None, route_data.organizacao_id):
+            raise HTTPException(422, "Entrega deve pertencer à organização da rota")
         if entrega.status == StatusEntrega.CANCELADA:
             raise HTTPException(422, "Entrega cancelada não pode fazer parte da rota")
 
@@ -343,16 +389,13 @@ def geocode_address(db: Session, endereco: Endereco) -> dict:
                 "error": "Endereço vazio",
             }
         
-        print(f"[DEBUG GEOCODE] Query enviada para Geocoding provider: {query}")
 
         # Chamar provedor de geocodificação configurado (Google ou Nominatim)
         geocoder = get_geocoding_service()
         response = geocoder.geocode(query)
 
-        print(f"[DEBUG GEOCODE] Resposta do provedor: {response}")
         
         if not isinstance(response, dict):
-            print(f"[DEBUG GEOCODE] Resposta não é dict: {type(response)}")
             return {
                 "success": False,
                 "error": "Resposta inválida da API de geocodificação",
@@ -360,13 +403,12 @@ def geocode_address(db: Session, endereco: Endereco) -> dict:
         
         # Verificar status da API
         api_status = response.get("status")
-        print(f"[DEBUG GEOCODE] Status da API: {api_status}")
         
         if api_status != "OK":
             provider_name = (getattr(__import__('app.config', fromlist=['settings']).settings, 'geocoding_provider', 'nominatim') or 'nominatim').upper()
             provider_message = response.get("error_message")
             if provider_message:
-                error_message = f"Provider {provider_name}: {provider_message}"
+                error_message = f"Falha no provedor {provider_name} ({api_status})"
             else:
                 error_message = f"API Status: {api_status}"
                 if api_status == "ZERO_RESULTS":
@@ -380,7 +422,6 @@ def geocode_address(db: Session, endereco: Endereco) -> dict:
                 elif api_status == "UNKNOWN_ERROR":
                     error_message = f"Erro desconhecido no provedor de geocodificação ({provider_name})"
 
-            print(f"[DEBUG GEOCODE] Erro: {error_message}")
             return {
                 "success": False,
                 "error": error_message,
@@ -388,16 +429,13 @@ def geocode_address(db: Session, endereco: Endereco) -> dict:
         
         results = response.get("results", [])
         if not results:
-            print(f"[DEBUG GEOCODE] Nenhum resultado encontrado (results vazio)")
             return {
                 "success": False,
                 "error": "Endereço não encontrado",
             }
         
-        print(f"[DEBUG GEOCODE] Encontrado {len(results)} resultado(s)")
         
         first_result = results[0]
-        print(f"[DEBUG GEOCODE] Primeiro resultado: {first_result}")
         
         geometry = first_result.get("geometry", {})
         location = geometry.get("location", {})
@@ -407,10 +445,8 @@ def geocode_address(db: Session, endereco: Endereco) -> dict:
         formatted = first_result.get("formatted_address")
         place_id = first_result.get("place_id")
         
-        print(f"[DEBUG GEOCODE] Coordinates: lat={lat}, lng={lng}, formatted={formatted}, place_id={place_id}")
         
         if lat is None or lng is None:
-            print(f"[DEBUG GEOCODE] Coordenadas inválidas")
             return {
                 "success": False,
                 "error": "Coordenadas não encontradas",
@@ -422,7 +458,6 @@ def geocode_address(db: Session, endereco: Endereco) -> dict:
         endereco.endereco_formatado = formatted
         endereco.place_id = place_id
         
-        print(f"[DEBUG GEOCODE] Endereço geocodificado com sucesso!")
         
         return {
             "success": True,
@@ -433,10 +468,7 @@ def geocode_address(db: Session, endereco: Endereco) -> dict:
         }
         
     except Exception as exc:
-        print(f"[DEBUG GEOCODE] Exceção: {str(exc)}")
-        import traceback
-        traceback.print_exc()
         return {
             "success": False,
-            "error": f"Erro ao geocodificar: {str(exc)}",
+            "error": "Erro ao geocodificar endereço",
         }

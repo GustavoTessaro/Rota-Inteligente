@@ -4,7 +4,10 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..deps import admin, commit, get_or_404, staff, geocode_address
+from ..deps import (
+    address_outside_organization, admin, commit, ensure_address_organization,
+    geocode_address, get_or_404, report_organization_scope, staff,
+)
 from ..models import Cliente, Endereco, Entrega, Pedido, Usuario
 from ..schemas import ClienteCreate, ClienteOut, EnderecoCreate, EnderecoOut, StatusIn, GeocodeResultIn
 from ..services.cep_service import get_cep_service
@@ -90,9 +93,13 @@ def delete_client(client_id: int, db: Session = Depends(get_db), _: Usuario = De
 
 
 @router.get("/{client_id}/enderecos", response_model=list[EnderecoOut])
-def list_addresses(client_id: int, db: Session = Depends(get_db), _: Usuario = Depends(staff)):
+def list_addresses(client_id: int, db: Session = Depends(get_db), user: Usuario = Depends(staff)):
     get_or_404(db, Cliente, client_id)
-    return db.scalars(select(Endereco).where(Endereco.cliente_id == client_id)).all()
+    stmt = select(Endereco).where(Endereco.cliente_id == client_id)
+    scope = report_organization_scope(user)
+    if scope is not None:
+        stmt = stmt.where(~address_outside_organization(scope))
+    return db.scalars(stmt).all()
 
 
 @router.post("/{client_id}/enderecos", response_model=EnderecoOut, status_code=201)
@@ -120,7 +127,7 @@ def create_address(
 @router.put("/{client_id}/enderecos/{address_id}", response_model=EnderecoOut)
 def update_address(
     client_id: int, address_id: int, data: EnderecoCreate,
-    db: Session = Depends(get_db), _: Usuario = Depends(staff)
+    db: Session = Depends(get_db), user: Usuario = Depends(staff)
 ):
     """Atualiza endereço existente com geocodificação.
     
@@ -129,6 +136,9 @@ def update_address(
     address = get_or_404(db, Endereco, address_id)
     if address.cliente_id != client_id:
         raise HTTPException(404, "Registro não encontrado")
+    scope = report_organization_scope(user)
+    if scope is not None:
+        ensure_address_organization(db, address, scope)
 
     # Atualizar campos do endereço
     payload = data.model_dump(exclude={"cliente_id", "organizacao_id"})
@@ -146,11 +156,14 @@ def update_address(
 
 @router.delete("/{client_id}/enderecos/{address_id}", status_code=204)
 def delete_address(
-    client_id: int, address_id: int, db: Session = Depends(get_db), _: Usuario = Depends(staff)
+    client_id: int, address_id: int, db: Session = Depends(get_db), user: Usuario = Depends(staff)
 ):
     address = get_or_404(db, Endereco, address_id)
     if address.cliente_id != client_id:
         raise HTTPException(404, "Registro não encontrado")
+    scope = report_organization_scope(user)
+    if scope is not None:
+        ensure_address_organization(db, address, scope)
     used = db.scalar(
         select(func.count()).select_from(Entrega).where(
             (Entrega.endereco_origem_id == address_id) | (Entrega.endereco_destino_id == address_id)

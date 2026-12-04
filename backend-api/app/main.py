@@ -1,8 +1,10 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, WebSocket
+from fastapi import FastAPI, HTTPException, Request, WebSocket
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from .api_maps import router as maps_router
 from .config import settings
@@ -26,6 +28,7 @@ from .models import Perfil
 from .security import authenticate_token
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 @asynccontextmanager
@@ -42,7 +45,7 @@ app = FastAPI(title=settings.app_name, version="1.0.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
-    allow_credentials=settings.cors_origins != "*",
+    allow_credentials=bool(settings.cors_origin_list) and "*" not in settings.cors_origin_list,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -64,20 +67,42 @@ def health():
     return {"status": "ok"}
 
 
+@app.exception_handler(RequestValidationError)
+async def validation_error(_: Request, exc: RequestValidationError):
+    details = [
+        {field: error[field] for field in ("loc", "type", "msg")}
+        for error in exc.errors()
+    ]
+    return JSONResponse(status_code=422, content={"detail": details})
+
+
 @app.websocket("/ws/tracking")
 async def tracking_socket(websocket: WebSocket):
     authorization = websocket.headers.get("authorization", "")
     if not authorization.lower().startswith("bearer "):
         await websocket.close(code=1008, reason="Authorization obrigatória")
         return
+    token = authorization[7:].strip()
     try:
         with SessionLocal() as db:
-            user = authenticate_token(authorization[7:].strip(), db)
-            if user.perfil == Perfil.MOTORISTA:
+            user = authenticate_token(token, db)
+            if user.perfil not in {Perfil.ADMIN, Perfil.GESTOR} or (
+                user.perfil == Perfil.GESTOR and user.organizacao_id is None
+            ):
                 await websocket.close(code=1008, reason="Perfil não autorizado")
                 return
             connection = TrackingConnection(websocket, user.id, user.perfil, user.organizacao_id)
-            await manager.connect(connection)
+
+        def authorization_valid() -> bool:
+            try:
+                with SessionLocal() as db:
+                    current = authenticate_token(token, db)
+                    return current.perfil == connection.perfil and current.organizacao_id == connection.organizacao_id
+            except HTTPException:
+                return False
+
+        connection.authorization_valid = authorization_valid
+        await manager.connect(connection)
     except Exception:
         await websocket.close(code=1008, reason="Autenticação inválida")
         return

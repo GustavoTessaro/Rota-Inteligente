@@ -1,8 +1,7 @@
-from fastapi.testclient import TestClient
 from app.main import app
 
 
-def test_optimize_endpoint(monkeypatch):
+def test_optimize_endpoint(monkeypatch, client, admin_headers):
     class FakeSvc:
         def optimize_route(self, origin, destination, waypoints, vehicle_constraints, time_windows):
             return {
@@ -15,10 +14,9 @@ def test_optimize_endpoint(monkeypatch):
 
     # override dependency used by the router
     from app import api_maps
-    app.dependency_overrides[api_maps.get_google_maps_service] = lambda: FakeSvc()
-    client = TestClient(app)
+    monkeypatch.setitem(app.dependency_overrides, api_maps.get_google_maps_service, lambda: FakeSvc())
     payload = {"origin": {"lat": 0, "lng": 0}, "destination": {"lat": 1, "lng": 1}, "waypoints": [{"lat": 0.1, "lng": 0.1}, {"lat": 0.2, "lng": 0.2}]}
-    res = client.post("/api/maps/optimize", json=payload)
+    res = client.post("/api/maps/optimize", headers=admin_headers, json=payload)
     assert res.status_code == 200, res.text
     data = res.json()
     assert data["optimized_order"] == [1, 0]

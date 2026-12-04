@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from .deps import staff
 from .services import get_google_maps_service
 
 router = APIRouter(prefix="/api/maps")
@@ -9,16 +10,18 @@ router = APIRouter(prefix="/api/maps")
 def maps_config():
     """Return public maps configuration (no secret keys)."""
     from .config import settings
-    key = settings.google_maps_restricted_key or settings.google_maps_api_key
+    key = settings.google_maps_restricted_key
+    if key == settings.google_maps_api_key:
+        key = None
     return {
         "maps_default_center": settings.maps_default_center,
         "google_maps_key": key,
-        "google_maps_key_source": "restricted" if settings.google_maps_restricted_key else "primary",
+        "google_maps_key_source": "restricted" if key else None,
     }
 
 
 class GeocodeIn(BaseModel):
-    address: str
+    address: str = Field(min_length=1, max_length=512)
 
 
 class GeocodeOut(BaseModel):
@@ -28,7 +31,7 @@ class GeocodeOut(BaseModel):
 class DirectionsIn(BaseModel):
     origin: dict
     destination: dict
-    waypoints: list | None = None
+    waypoints: list[dict] | None = Field(default=None, max_length=25)
     travel_mode: str = "DRIVE"
 
 
@@ -48,21 +51,21 @@ class DirectionsSummary(BaseModel):
 class OptimizeIn(BaseModel):
     origin: dict | None = None
     destination: dict | None = None
-    waypoints: list[dict] | None = None
+    waypoints: list[dict] | None = Field(default=None, max_length=25)
     vehicle_constraints: dict | None = None
-    time_windows: list[dict] | None = None
+    time_windows: list[dict] | None = Field(default=None, max_length=25)
 
 
 class OptimizeOut(BaseModel):
     optimized_order: list[int]
-    ordered_waypoints: list[dict] | None = None
+    ordered_waypoints: list[dict] | None = Field(default=None, max_length=25)
     distance_meters: int | None = None
     duration_seconds: int | None = None
     encoded_polyline: str | None = None
     raw: dict | None = None
 
 
-@router.post("/optimize", response_model=OptimizeOut)
+@router.post("/optimize", response_model=OptimizeOut, dependencies=[Depends(staff)])
 def optimize_route(payload: OptimizeIn, svc=Depends(get_google_maps_service)):
     try:
         waypoints = payload.waypoints or []
@@ -76,23 +79,23 @@ def optimize_route(payload: OptimizeIn, svc=Depends(get_google_maps_service)):
             "raw": res,
         }
     except Exception as e:
-        raise HTTPException(502, f"Erro no serviço de otimização: {e}")
+        raise HTTPException(502, "Erro no serviço de otimização") from e
 
-@router.post("/geocode", response_model=GeocodeOut)
+@router.post("/geocode", response_model=GeocodeOut, dependencies=[Depends(staff)])
 def geocode(payload: GeocodeIn, svc=Depends(get_google_maps_service)):
     try:
         res = svc.geocode(payload.address)
-        return {"raw": res}
+        return {"raw": {key: value for key, value in res.items() if key != "error_message"}}
     except Exception as e:
-        raise HTTPException(502, f"Erro no serviço de geocodificação: {e}")
+        raise HTTPException(502, "Erro no serviço de geocodificação") from e
 
 
-@router.post("/directions", response_model=DirectionsSummary)
+@router.post("/directions", response_model=DirectionsSummary, dependencies=[Depends(staff)])
 def directions(payload: DirectionsIn, svc=Depends(get_google_maps_service)):
     try:
         res = svc.directions(payload.origin, payload.destination, payload.waypoints, payload.travel_mode)
     except Exception as e:
-        raise HTTPException(502, f"Erro no serviço de rotas: {e}")
+        raise HTTPException(502, "Erro no serviço de rotas") from e
 
     # defensive parsing of Google Routes response
     route = None

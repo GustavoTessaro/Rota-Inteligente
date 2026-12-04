@@ -11,7 +11,7 @@ from ..deps import (
     get_or_404,
     staff,
 )
-from ..models import ComprovanteEntrega, Entrega, HistoricoEntrega, Ocorrencia, Pedido, Perfil, Usuario
+from ..models import ComprovanteEntrega, Entrega, HistoricoEntrega, Ocorrencia, Organizacao, Pedido, Perfil, Usuario
 from ..schemas import UsuarioCreate, UsuarioDeleteIn, UsuarioOut, UsuarioStatusIn, UsuarioUpdate
 from ..security import current_user, hash_password, verify_password
 
@@ -19,12 +19,18 @@ router = APIRouter(prefix="/usuarios")
 
 
 def _ensure_another_admin_exists(db: Session, target: Usuario, action: str) -> None:
-    other_admin_count = db.scalar(
-        select(func.count())
-        .select_from(Usuario)
-        .where(Usuario.perfil == Perfil.ADMIN, Usuario.id != target.id)
+    if db.get_bind().dialect.name == "sqlite":
+        connection = db.connection()
+        if not connection.connection.driver_connection.in_transaction:
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
+    active_admins = db.scalars(
+        select(Usuario.id)
+        .where(Usuario.perfil == Perfil.ADMIN, Usuario.ativo.is_(True))
+        .order_by(Usuario.id)
+        .with_for_update()
+        .with_hint(Usuario, "WITH (UPDLOCK, HOLDLOCK)", dialect_name="mssql")
     )
-    if not other_admin_count:
+    if not any(admin_id != target.id for admin_id in active_admins.all()):
         raise HTTPException(
             409,
             f"Não é possível {action} o único ADMIN cadastrado. "
@@ -60,6 +66,8 @@ def list_users(
 @router.post("", response_model=UsuarioOut, status_code=201)
 def create_user(data: UsuarioCreate, db: Session = Depends(get_db), user: Usuario = Depends(staff)):
     ensure_manageable_user_payload(user, data)
+    if data.organizacao_id is not None:
+        get_or_404(db, Organizacao, data.organizacao_id)
     user_entity = Usuario(
         nome=data.nome,
         email=data.email.lower(),
@@ -78,6 +86,10 @@ def update_user(user_id: int, data: UsuarioUpdate, db: Session = Depends(get_db)
     existing_user = get_or_404(db, Usuario, user_id)
     ensure_user_management_scope(user, existing_user)
     ensure_manageable_user_payload(user, data)
+    if data.organizacao_id is not None:
+        get_or_404(db, Organizacao, data.organizacao_id)
+    if existing_user.perfil == Perfil.ADMIN and existing_user.ativo and data.perfil != Perfil.ADMIN:
+        _ensure_another_admin_exists(db, existing_user, "alterar o perfil de")
     existing_user.nome = data.nome
     existing_user.email = data.email.lower()
     if data.senha:

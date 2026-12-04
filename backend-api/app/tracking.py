@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from typing import Any, Callable
 from dataclasses import dataclass
 from .models import Perfil
-from fastapi import WebSocket, WebSocketDisconnect
+from fastapi import WebSocket
 
 
 @dataclass
@@ -13,6 +13,7 @@ class TrackingConnection:
     user_id: int
     perfil: Perfil
     organizacao_id: int | None
+    authorization_valid: Callable[[], bool] | None = None
 
 
 class ConnectionManager:
@@ -37,9 +38,15 @@ class ConnectionManager:
             dead_connections: list[WebSocket] = []
             print(f"[TRACKING_WS] broadcast organizacao={organization_id} conexoes={len(self.active_connections)}")
             for connection in list(self.active_connections):
-                if connection.perfil == Perfil.GESTOR and connection.organizacao_id != organization_id:
-                    continue
                 try:
+                    if connection.authorization_valid is not None and not connection.authorization_valid():
+                        dead_connections.append(connection.websocket)
+                        await connection.websocket.close(code=1008, reason="Autorização expirada ou alterada")
+                        continue
+                    if connection.perfil == Perfil.GESTOR and (
+                        connection.organizacao_id is None or connection.organizacao_id != organization_id
+                    ):
+                        continue
                     await connection.websocket.send_json(message)
                     print(f"[TRACKING_WS] enviado para cliente perfil={connection.perfil.value} organizacao={connection.organizacao_id}")
                 except Exception:

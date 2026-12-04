@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..deps import (
     commit,
+    ensure_address_organization,
     ensure_route_access_scope,
     ensure_route_payload_scope,
     ensure_delivery_can_be_routed,
@@ -305,7 +306,9 @@ def list_routes(
             raise HTTPException(403, "Gestor sem organização não pode listar rotas")
         stmt = stmt.where(Rota.organizacao_id == user.organizacao_id)
     if user.perfil == Perfil.MOTORISTA:
-        stmt = stmt.where(Rota.motorista_id == user.id)
+        stmt = stmt.where(Rota.motorista_id == user.id, Rota.organizacao_id == user.organizacao_id)
+    if user.perfil not in {Perfil.ADMIN, Perfil.GESTOR, Perfil.MOTORISTA}:
+        raise HTTPException(403, "Perfil sem permissão para listar rotas")
     if limit:
         stmt = stmt.offset(offset).limit(limit)
     return db.scalars(stmt).all()
@@ -326,12 +329,16 @@ def generate_route_from_orders(data: RotaGerarIn, db: Session = Depends(get_db),
     organization_ids = set()
     for pedido_id in pedido_ids:
         pedido = get_or_404(db, Pedido, pedido_id)
+        if user.perfil == Perfil.GESTOR and pedido.organizacao_id not in (None, user.organizacao_id):
+            raise HTTPException(403, "Pedido fora do escopo do gestor")
         if pedido.cliente_id is None:
             raise HTTPException(422, f"Pedido {pedido_id} sem cliente associado")
         if pedido.endereco_entrega_id is None:
             raise HTTPException(422, f"Pedido {pedido_id} sem endereço de entrega cadastrado")
         get_or_404(db, Endereco, pedido.endereco_entrega_id)
         if pedido.organizacao_id is None:
+            if user.perfil == Perfil.GESTOR and pedido.criado_por != user.id:
+                raise HTTPException(403, "Pedido sem organização fora do escopo do gestor")
             if data.organizacao_id is None:
                 raise HTTPException(422, f"Pedido {pedido_id} não está vinculado a uma organização. Vincule o pedido antes de gerar a rota.")
             pedido.organizacao_id = data.organizacao_id
@@ -351,6 +358,7 @@ def generate_route_from_orders(data: RotaGerarIn, db: Session = Depends(get_db),
     if organization.endereco_id is None:
         raise HTTPException(422, "A organização selecionada não possui um endereço principal geocodificado.")
     principal_address = get_or_404(db, Endereco, organization.endereco_id)
+    ensure_address_organization(db, principal_address, organization.id)
     if principal_address.latitude is None or principal_address.longitude is None:
         resolved = _resolve_address_coordinates(db, principal_address, get_geocoding_service())
         if resolved is None:
@@ -422,7 +430,7 @@ def generate_route_from_orders(data: RotaGerarIn, db: Session = Depends(get_db),
     except HTTPException:
         raise
     except Exception as exc:
-        raise HTTPException(422, f"Não foi possível otimizar a rota gerada: {exc}") from exc
+        raise HTTPException(422, "Não foi possível otimizar a rota gerada") from exc
 
     commit(db)
     db.refresh(rota)
@@ -651,7 +659,7 @@ def get_current_driver_route(
 
         stmt = (
             select(Rota)
-            .where(Rota.motorista_id == user.id)
+            .where(Rota.motorista_id == user.id, Rota.organizacao_id == user.organizacao_id)
             .where(Rota.status.in_({
                 StatusRota.EM_EXECUCAO,
                 StatusRota.PRONTA,
@@ -697,7 +705,9 @@ def get_driver_daily_summary(db: Session = Depends(get_db), user: Usuario = Depe
     active_statuses = [StatusRota.PRONTA, StatusRota.EM_EXECUCAO, StatusRota.PAUSADA]
     completed_statuses = [StatusRota.FINALIZADA, StatusRota.CONCLUIDA]
 
-    routes = db.scalars(select(Rota).where(Rota.motorista_id == user.id)).all()
+    routes = db.scalars(select(Rota).where(
+        Rota.motorista_id == user.id, Rota.organizacao_id == user.organizacao_id,
+    )).all()
     current_route = next(
         (
             route for route in sorted(
@@ -723,6 +733,7 @@ def get_driver_daily_summary(db: Session = Depends(get_db), user: Usuario = Depe
     deliveries = db.scalars(
         select(Entrega).where(
             Entrega.entregador_id == user.id,
+            Entrega.pedido.has((Pedido.organizacao_id == user.organizacao_id) | Pedido.organizacao_id.is_(None)),
             Entrega.data_entrega.is_not(None),
             Entrega.data_entrega >= day_start,
             Entrega.data_entrega < next_day,
@@ -734,6 +745,7 @@ def get_driver_daily_summary(db: Session = Depends(get_db), user: Usuario = Depe
         .join(Entrega, Entrega.id == HistoricoEntrega.entrega_id)
         .where(
             Entrega.entregador_id == user.id,
+            Entrega.pedido.has((Pedido.organizacao_id == user.organizacao_id) | Pedido.organizacao_id.is_(None)),
             HistoricoEntrega.status_novo == StatusEntrega.NAO_ENTREGUE.value,
             HistoricoEntrega.criado_em >= day_start,
             HistoricoEntrega.criado_em < next_day,
@@ -747,6 +759,7 @@ def get_driver_daily_summary(db: Session = Depends(get_db), user: Usuario = Depe
         .join(Entrega, Entrega.id == RotaEntrega.entrega_id)
         .where(
             Rota.motorista_id == user.id,
+            Rota.organizacao_id == user.organizacao_id,
             Rota.status.in_(active_statuses),
             Entrega.status.not_in([StatusEntrega.ENTREGUE, StatusEntrega.NAO_ENTREGUE, StatusEntrega.CANCELADA]),
         )
@@ -854,11 +867,11 @@ def update_route(rota_id: int, data: RotaCreate, db: Session = Depends(get_db), 
         driver = validate_driver(db, data.motorista_id)
         if driver.organizacao_id != data.organizacao_id:
             raise HTTPException(422, "Motorista deve pertencer à organização da rota")
-    if data.origem_endereco_id is not None:
-        get_or_404(db, Endereco, data.origem_endereco_id)
-    if data.destino_endereco_id is not None:
-        get_or_404(db, Endereco, data.destino_endereco_id)
-    validate_route_delivery_entries(db, data)
+    for address_id in (data.origem_endereco_id, data.destino_endereco_id):
+        if address_id is not None:
+            address = get_or_404(db, Endereco, address_id)
+            ensure_address_organization(db, address, data.organizacao_id)
+    validate_route_delivery_entries(db, data, user)
     for key, value in data.model_dump(exclude={"entregas"}).items():
         setattr(rota, key, value)
     rota.entregas = [RotaEntrega(**entry.model_dump()) for entry in data.entregas]
@@ -883,6 +896,8 @@ async def update_route_status(
 ):
     rota = get_or_404(db, Rota, rota_id)
     ensure_route_access_scope(user, rota)
+    if data.entrega_id is not None and all(entry.entrega_id != data.entrega_id for entry in rota.entregas):
+        raise HTTPException(422, "Entrega deve pertencer à rota")
     if rota.status == StatusRota.CANCELADA and user.perfil != Perfil.ADMIN:
         raise HTTPException(422, "Somente administrador pode reabrir rota cancelada")
     if data.status == StatusRota.CANCELADA and rota.status == StatusRota.FINALIZADA:
@@ -1104,6 +1119,9 @@ async def create_route_position(
     if rota.veiculo_id is None:
         print("[TRACKING_BACKEND] rejeitado: veículo ausente")
         raise HTTPException(422, "A rota precisa possuir veículo atribuído")
+    assigned_vehicle = get_or_404(db, Veiculo, rota.veiculo_id)
+    if assigned_vehicle.organizacao_id != rota.organizacao_id:
+        raise HTTPException(422, "Veículo deve pertencer à organização da rota")
 
     if data.veiculo_id is not None:
         veiculo = get_or_404(db, Veiculo, data.veiculo_id)

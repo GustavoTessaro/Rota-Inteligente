@@ -607,7 +607,7 @@ def test_gestor_cannot_assign_route_to_other_organization(client: TestClient, ad
     gestor_headers = _login(client, "gestor1@sistema.com")
     organizations = client.get("/api/organizacoes?limit=10&offset=0", headers=admin_headers).json()
     other_org = next(item for item in organizations if item["id"] != 1)
-    deliveries = client.get("/api/entregas?limit=100&offset=0", headers=gestor_headers).json()
+    deliveries = client.get("/api/entregas?limit=100&offset=0", headers=admin_headers).json()
     delivery = next(item for item in deliveries if item["status"] == "AGUARDANDO_COLETA")
 
     response = client.post(

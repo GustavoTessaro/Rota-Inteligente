@@ -43,7 +43,7 @@ class Settings(BaseSettings):
 
     @property
     def cors_origin_list(self) -> list[str]:
-        return [item.strip() for item in self.cors_origins.split(",")]
+        return [item.strip() for item in self.cors_origins.split(",") if item.strip()]
 
 
 def normalize_database_url(database_url: str) -> str:
@@ -78,6 +78,10 @@ def get_settings() -> Settings:
 
     if settings.app_env == "production":
         settings.database_url = validate_database_url(settings.app_env, settings.database_url)
+        if len(settings.jwt_secret.strip()) < 32 or settings.jwt_secret == Settings.model_fields["jwt_secret"].default:
+            raise ValueError("JWT_SECRET deve ser exclusivo e ter pelo menos 32 caracteres em produção.")
+        if "*" in settings.cors_origin_list:
+            raise ValueError("CORS_ORIGINS deve usar origens explícitas ou ficar vazio em produção.")
         return settings
 
     if is_packaged_runtime() and not explicit_database_url:

@@ -34,9 +34,9 @@ def create_token(user: Usuario) -> str:
 def authenticate_token(token: str, db: Session) -> Usuario:
     error = HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token inválido ou expirado")
     try:
-        payload = jwt.decode(token, settings.jwt_secret, algorithms=["HS256"])
+        payload = jwt.decode(token, settings.jwt_secret, algorithms=["HS256"], options={"require": ["sub", "exp"]})
         user_id = int(payload["sub"])
-    except (jwt.PyJWTError, KeyError, ValueError):
+    except (jwt.PyJWTError, KeyError, TypeError, ValueError):
         raise error
     user = db.get(Usuario, user_id)
     if not user or not user.ativo:

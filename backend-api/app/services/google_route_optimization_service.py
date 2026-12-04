@@ -178,24 +178,9 @@ class GoogleRouteOptimizationService:
                 for point in waypoints
             ]
 
-        print("GOOGLE_ROUTES_REQUEST = START")
-        try:
-            response = httpx.post(self.OFFICIAL_ROUTES_URL, params={"key": self.api_key}, json=body, headers=headers, timeout=20)
-            print("GOOGLE_ROUTES_STATUS =", response.status_code)
-            if response.status_code >= 400:
-                print("GOOGLE_ROUTES_ERROR_STATUS =", response.status_code)
-                print("GOOGLE_ROUTES_ERROR_BODY =", response.text)
-            response.raise_for_status()
-            return response.json()
-        except httpx.HTTPStatusError as exc:
-            response = exc.response
-            print("GOOGLE_ROUTES_ERROR_STATUS =", response.status_code if response is not None else "sem resposta")
-            print("GOOGLE_ROUTES_ERROR_BODY =", response.text if response is not None else str(exc))
-            raise
-        except httpx.RequestError as exc:
-            print("GOOGLE_ROUTES_ERROR_STATUS = sem resposta")
-            print("GOOGLE_ROUTES_ERROR_BODY =", str(exc))
-            raise
+        response = httpx.post(self.OFFICIAL_ROUTES_URL, params={"key": self.api_key}, json=body, headers=headers, timeout=20)
+        response.raise_for_status()
+        return response.json()
 
     def _optimize_tours_order(
         self,

@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 import re
@@ -321,8 +321,8 @@ class RotaGerarIn(BaseModel):
     organizacao_id: int | None = None
     veiculo_id: int | None = None
     motorista_id: int | None = None
-    pedido_ids: list[int] = Field(min_length=1)
-    pontos_coleta_ids: list[int] = Field(default_factory=list)
+    pedido_ids: list[int] = Field(min_length=1, max_length=100)
+    pontos_coleta_ids: list[int] = Field(default_factory=list, max_length=100)
     status: StatusRota = StatusRota.OTIMIZANDO
     data_planejada: datetime | None = None
     progresso_percentual: int = Field(default=0, ge=0, le=100)
@@ -366,10 +366,21 @@ class RotaPosicaoCreate(BaseModel):
     velocidade: Decimal | None = None
     heading: Decimal | None = None
     accuracy: Decimal | None = None
-    endereco: str | None = None
-    provider: str | None = None
+    endereco: str | None = Field(default=None, max_length=512)
+    provider: str | None = Field(default=None, max_length=50)
     motorista_id: int | None = None
     veiculo_id: int | None = None
+
+    @field_validator("timestamp")
+    @classmethod
+    def validate_timestamp(cls, value):
+        now = datetime.now(timezone.utc)
+        if value.utcoffset() is None:
+            # Clientes antigos enviam UTC ou hora local sem indicar o fuso.
+            now = max(now.replace(tzinfo=None), datetime.now())
+        if value > now + timedelta(minutes=5):
+            raise ValueError("timestamp não pode estar no futuro")
+        return value
 
     @field_validator("latitude")
     @classmethod

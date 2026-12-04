@@ -4,7 +4,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..deps import admin, commit, geocode_address, get_or_404, staff
+from ..deps import admin, commit, ensure_address_organization, ensure_organization_access, geocode_address, get_or_404, report_organization_scope, staff
 from ..models import Endereco, Organizacao, Usuario
 from ..schemas import EnderecoCreate, EnderecoOut, GeocodeResultIn, OrganizacaoCreate, OrganizacaoOut
 from ..services.cep_service import get_cep_service
@@ -38,11 +38,14 @@ def list_organizacoes(
     limit: int | None = Query(None, ge=1, le=100),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
-    _: Usuario = Depends(staff),
+    user: Usuario = Depends(staff),
 ):
     stmt = select(Organizacao).order_by(Organizacao.nome)
     if busca:
         stmt = stmt.where(Organizacao.nome.ilike(f"%{busca}%"))
+    scope = report_organization_scope(user)
+    if scope is not None:
+        stmt = stmt.where(Organizacao.id == scope)
     if limit:
         stmt = stmt.offset(offset).limit(limit)
     return db.scalars(stmt).all()
@@ -51,7 +54,8 @@ def list_organizacoes(
 @router.post("", response_model=OrganizacaoOut, status_code=201)
 def create_organizacao(data: OrganizacaoCreate, db: Session = Depends(get_db), _: Usuario = Depends(admin)):
     if data.endereco_id is not None:
-        get_or_404(db, Endereco, data.endereco_id)
+        address = get_or_404(db, Endereco, data.endereco_id)
+        ensure_address_organization(db, address, None)
     payload = data.model_dump(exclude={"endereco_id"})
     payload["endereco"] = payload.get("endereco") or ""
     organizacao = Organizacao(**payload)
@@ -71,7 +75,8 @@ def update_organizacao(org_id: int, data: OrganizacaoCreate, db: Session = Depen
     for key, value in payload.items():
         setattr(organizacao, key, value)
     if endereco_id is not None:
-        get_or_404(db, Endereco, endereco_id)
+        address = get_or_404(db, Endereco, endereco_id)
+        ensure_address_organization(db, address, org_id)
         organizacao.endereco_id = endereco_id
     commit(db)
     return organizacao
@@ -88,15 +93,17 @@ def delete_organizacao(org_id: int, db: Session = Depends(get_db), _: Usuario = 
 
 
 @router.get("/{org_id}/enderecos", response_model=list[EnderecoOut])
-def list_organization_addresses(org_id: int, db: Session = Depends(get_db), _: Usuario = Depends(staff)):
+def list_organization_addresses(org_id: int, db: Session = Depends(get_db), user: Usuario = Depends(staff)):
+    ensure_organization_access(user, org_id)
     get_or_404(db, Organizacao, org_id)
     return db.scalars(select(Endereco).where(Endereco.organizacao_id == org_id)).all()
 
 
 @router.post("/{org_id}/enderecos", response_model=EnderecoOut, status_code=201)
 def create_organization_address(
-    org_id: int, data: EnderecoCreate, db: Session = Depends(get_db), _: Usuario = Depends(staff)
+    org_id: int, data: EnderecoCreate, db: Session = Depends(get_db), user: Usuario = Depends(staff)
 ):
+    ensure_organization_access(user, org_id)
     org = get_or_404(db, Organizacao, org_id)
     address = Endereco(organizacao_id=org_id, **data.model_dump(exclude={"cliente_id", "organizacao_id"}))
     result = geocode_address(db, address)
@@ -123,8 +130,9 @@ def create_organization_address(
 
 @router.put("/{org_id}/enderecos/{address_id}", response_model=EnderecoOut)
 def update_organization_address(
-    org_id: int, address_id: int, data: EnderecoCreate, db: Session = Depends(get_db), _: Usuario = Depends(staff)
+    org_id: int, address_id: int, data: EnderecoCreate, db: Session = Depends(get_db), user: Usuario = Depends(staff)
 ):
+    ensure_organization_access(user, org_id)
     org = get_or_404(db, Organizacao, org_id)
     address = get_or_404(db, Endereco, address_id)
     if address.organizacao_id != org_id:
@@ -151,7 +159,8 @@ def update_organization_address(
 
 
 @router.delete("/{org_id}/enderecos/{address_id}", status_code=204)
-def delete_organization_address(org_id: int, address_id: int, db: Session = Depends(get_db), _: Usuario = Depends(staff)):
+def delete_organization_address(org_id: int, address_id: int, db: Session = Depends(get_db), user: Usuario = Depends(staff)):
+    ensure_organization_access(user, org_id)
     org = get_or_404(db, Organizacao, org_id)
     address = get_or_404(db, Endereco, address_id)
     if address.organizacao_id != org_id:
@@ -174,7 +183,8 @@ def delete_organization_address(org_id: int, address_id: int, db: Session = Depe
 
 
 @router.get("/{org_id}/enderecos/lookup-cep/{cep}", response_model=CEPLookupResponse)
-def lookup_organization_cep(org_id: int, cep: str, db: Session = Depends(get_db), _: Usuario = Depends(staff)):
+def lookup_organization_cep(org_id: int, cep: str, db: Session = Depends(get_db), user: Usuario = Depends(staff)):
+    ensure_organization_access(user, org_id)
     get_or_404(db, Organizacao, org_id)
     service = get_cep_service()
     return service.lookup(cep)
@@ -182,8 +192,9 @@ def lookup_organization_cep(org_id: int, cep: str, db: Session = Depends(get_db)
 
 @router.post("/{org_id}/enderecos/geocodificar", response_model=GeocodeResultIn)
 def geocodify_organization_address(
-    org_id: int, data: GeocodeAddressRequest, db: Session = Depends(get_db), _: Usuario = Depends(staff)
+    org_id: int, data: GeocodeAddressRequest, db: Session = Depends(get_db), user: Usuario = Depends(staff)
 ):
+    ensure_organization_access(user, org_id)
     get_or_404(db, Organizacao, org_id)
     temp_endereco = Endereco(
         organizacao_id=org_id,

@@ -8,7 +8,7 @@ from ..deps import (
     ensure_vehicle_access_scope,
     ensure_vehicle_payload_scope,
     staff,
-    validate_driver,
+    validate_driver_organization,
     validate_organization,
     get_or_404,
 )
@@ -40,7 +40,9 @@ def list_vehicles(
             raise HTTPException(403, "Gestor sem organização não pode listar veículos")
         stmt = stmt.where(Veiculo.organizacao_id == user.organizacao_id)
     if user.perfil == Perfil.MOTORISTA:
-        stmt = stmt.where(Veiculo.motorista_id == user.id)
+        stmt = stmt.where(Veiculo.motorista_id == user.id, Veiculo.organizacao_id == user.organizacao_id)
+    if user.perfil not in {Perfil.ADMIN, Perfil.GESTOR, Perfil.MOTORISTA}:
+        raise HTTPException(403, "Perfil sem permissão para listar veículos")
     if limit:
         stmt = stmt.offset(offset).limit(limit)
     return db.scalars(stmt).all()
@@ -53,7 +55,7 @@ def create_vehicle(data: VeiculoCreate, db: Session = Depends(get_db), user: Usu
         raise HTTPException(422, "Veículo deve pertencer a uma organização")
     validate_organization(db, data.organizacao_id)
     if data.motorista_id is not None:
-        validate_driver(db, data.motorista_id)
+        validate_driver_organization(db, data.motorista_id, data.organizacao_id)
     vehicle = Veiculo(**data.model_dump())
     db.add(vehicle)
     commit(db)
@@ -76,7 +78,7 @@ def update_vehicle(vehicle_id: int, data: VeiculoUpdate, db: Session = Depends(g
         raise HTTPException(422, "Veículo deve pertencer a uma organização")
     validate_organization(db, data.organizacao_id)
     if data.motorista_id is not None:
-        validate_driver(db, data.motorista_id)
+        validate_driver_organization(db, data.motorista_id, data.organizacao_id)
     for key, value in data.model_dump().items():
         setattr(vehicle, key, value)
     commit(db)

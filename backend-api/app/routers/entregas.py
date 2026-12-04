@@ -1,21 +1,19 @@
-from datetime import datetime
-
-from datetime import datetime
-
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..deps import (
-    admin,
     apply_delivery_status,
     commit,
     delivery_roles,
-    ensure_route_access_scope,
+    ensure_address_organization,
     get_or_404,
+    get_scoped_delivery,
+    get_scoped_order,
+    report_organization_scope,
     staff,
-    validate_driver,
+    validate_driver_organization,
 )
 from ..models import (
     ComprovanteEntrega,
@@ -40,7 +38,6 @@ from ..schemas import (
     EntregaStatusIn,
     OcorrenciaIn,
     OcorrenciaOut,
-    StatusEntrega,
 )
 from ..security import current_user
 
@@ -54,9 +51,12 @@ def list_deliveries(
     limit: int | None = Query(None, ge=1, le=100),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
-    _: Usuario = Depends(staff),
+    user: Usuario = Depends(staff),
 ):
     stmt = select(Entrega).order_by(Entrega.criado_em.desc())
+    scope = report_organization_scope(user)
+    if scope is not None:
+        stmt = stmt.where(Entrega.pedido.has(Pedido.organizacao_id == scope))
     if status:
         stmt = stmt.where(Entrega.status == status)
     if entregador_id:
@@ -71,19 +71,32 @@ def my_deliveries(db: Session = Depends(get_db), user: Usuario = Depends(current
     if user.perfil != Perfil.MOTORISTA:
         raise HTTPException(403, "Endpoint exclusivo para motoristas")
     return db.scalars(
-        select(Entrega).where(Entrega.entregador_id == user.id).order_by(Entrega.previsao_entrega)
+        select(Entrega)
+        .where(
+            Entrega.entregador_id == user.id,
+            Entrega.pedido.has((Pedido.organizacao_id == user.organizacao_id) | Pedido.organizacao_id.is_(None)),
+        )
+        .order_by(Entrega.previsao_entrega)
     ).all()
+
+
+def _validate_delivery_payload(db: Session, data: EntregaCreate, user: Usuario) -> None:
+    order = get_scoped_order(db, data.pedido_id, user)
+    origin = get_or_404(db, Endereco, data.endereco_origem_id)
+    destination = get_or_404(db, Endereco, data.endereco_destino_id)
+    ensure_address_organization(db, origin, order.organizacao_id)
+    ensure_address_organization(db, destination, order.organizacao_id)
+    if destination.cliente_id != order.cliente_id:
+        raise HTTPException(422, "Endereço de destino deve pertencer ao cliente do pedido")
+    if data.entregador_id is not None:
+        validate_driver_organization(db, data.entregador_id, order.organizacao_id)
 
 
 @router.post("", response_model=EntregaOut, status_code=201)
 def create_delivery(
     data: EntregaCreate, db: Session = Depends(get_db), user: Usuario = Depends(staff)
 ):
-    get_or_404(db, Pedido, data.pedido_id)
-    get_or_404(db, Endereco, data.endereco_origem_id)
-    get_or_404(db, Endereco, data.endereco_destino_id)
-    if data.entregador_id:
-        validate_driver(db, data.entregador_id)
+    _validate_delivery_payload(db, data, user)
     delivery = Entrega(**data.model_dump())
     db.add(delivery)
     db.flush()
@@ -100,7 +113,7 @@ def create_delivery(
 
 @router.get("/{delivery_id}", response_model=EntregaOut)
 def get_delivery(delivery_id: int, db: Session = Depends(get_db), user: Usuario = Depends(current_user)):
-    delivery = get_or_404(db, Entrega, delivery_id)
+    delivery = get_scoped_delivery(db, delivery_id, user)
     if user.perfil == Perfil.MOTORISTA and delivery.entregador_id != user.id:
         raise HTTPException(403, "Entrega não atribuída ao usuário")
     return delivery
@@ -108,14 +121,10 @@ def get_delivery(delivery_id: int, db: Session = Depends(get_db), user: Usuario 
 
 @router.put("/{delivery_id}", response_model=EntregaOut)
 def update_delivery(
-    delivery_id: int, data: EntregaCreate, db: Session = Depends(get_db), _: Usuario = Depends(staff)
+    delivery_id: int, data: EntregaCreate, db: Session = Depends(get_db), user: Usuario = Depends(staff)
 ):
-    delivery = get_or_404(db, Entrega, delivery_id)
-    get_or_404(db, Pedido, data.pedido_id)
-    get_or_404(db, Endereco, data.endereco_origem_id)
-    get_or_404(db, Endereco, data.endereco_destino_id)
-    if data.entregador_id:
-        validate_driver(db, data.entregador_id)
+    delivery = get_scoped_delivery(db, delivery_id, user)
+    _validate_delivery_payload(db, data, user)
     for key, value in data.model_dump().items():
         setattr(delivery, key, value)
     commit(db)
@@ -123,8 +132,8 @@ def update_delivery(
 
 
 @router.delete("/{delivery_id}", status_code=204)
-def delete_delivery(delivery_id: int, db: Session = Depends(get_db), _: Usuario = Depends(staff)):
-    delivery = get_or_404(db, Entrega, delivery_id)
+def delete_delivery(delivery_id: int, db: Session = Depends(get_db), user: Usuario = Depends(staff)):
+    delivery = get_scoped_delivery(db, delivery_id, user)
     linked_counts = [
         db.scalar(select(func.count()).select_from(HistoricoEntrega).where(HistoricoEntrega.entrega_id == delivery_id)),
         db.scalar(select(func.count()).select_from(Ocorrencia).where(Ocorrencia.entrega_id == delivery_id)),
@@ -138,10 +147,10 @@ def delete_delivery(delivery_id: int, db: Session = Depends(get_db), _: Usuario 
 
 @router.patch("/{delivery_id}/atribuir", response_model=EntregaOut)
 def assign_delivery(
-    delivery_id: int, data: AtribuirIn, db: Session = Depends(get_db), _: Usuario = Depends(staff)
+    delivery_id: int, data: AtribuirIn, db: Session = Depends(get_db), user: Usuario = Depends(staff)
 ):
-    delivery = get_or_404(db, Entrega, delivery_id)
-    validate_driver(db, data.entregador_id)
+    delivery = get_scoped_delivery(db, delivery_id, user)
+    validate_driver_organization(db, data.entregador_id, delivery.pedido.organizacao_id)
     delivery.entregador_id = data.entregador_id
     commit(db)
     return delivery
@@ -154,7 +163,7 @@ def update_delivery_status(
     db: Session = Depends(get_db),
     user: Usuario = Depends(delivery_roles),
 ):
-    delivery = get_or_404(db, Entrega, delivery_id)
+    delivery = get_scoped_delivery(db, delivery_id, user)
     if user.perfil == Perfil.MOTORISTA and delivery.entregador_id != user.id:
         raise HTTPException(403, "Entrega não atribuída ao usuário")
     if delivery.status == StatusEntrega.CANCELADA and user.perfil != Perfil.ADMIN:
@@ -175,13 +184,14 @@ def complete_delivery_with_receipt(
     db: Session = Depends(get_db),
     user: Usuario = Depends(delivery_roles),
 ):
-    delivery = get_or_404(db, Entrega, delivery_id)
+    delivery = get_scoped_delivery(db, delivery_id, user)
     route = None
     if user.perfil == Perfil.MOTORISTA:
         route = db.scalar(
             select(Rota)
             .join(RotaEntrega, RotaEntrega.rota_id == Rota.id)
             .where(Rota.motorista_id == user.id)
+            .where(Rota.organizacao_id == user.organizacao_id)
             .where(Rota.status == StatusRota.EM_EXECUCAO)
             .where(RotaEntrega.entrega_id == delivery_id)
             .limit(1)
@@ -241,9 +251,9 @@ def complete_delivery_with_receipt(
 
 @router.get("/{delivery_id}/historico")
 def delivery_history(
-    delivery_id: int, db: Session = Depends(get_db), _: Usuario = Depends(current_user)
+    delivery_id: int, db: Session = Depends(get_db), user: Usuario = Depends(current_user)
 ):
-    get_or_404(db, Entrega, delivery_id)
+    get_scoped_delivery(db, delivery_id, user)
     return db.scalars(
         select(HistoricoEntrega).where(HistoricoEntrega.entrega_id == delivery_id).order_by(HistoricoEntrega.criado_em)
     ).all()
@@ -253,7 +263,7 @@ def delivery_history(
 def create_incident(
     delivery_id: int, data: OcorrenciaIn, db: Session = Depends(get_db), user: Usuario = Depends(delivery_roles)
 ):
-    get_or_404(db, Entrega, delivery_id)
+    get_scoped_delivery(db, delivery_id, user)
     incident = Ocorrencia(entrega_id=delivery_id, registrado_por=user.id, **data.model_dump())
     db.add(incident)
     commit(db)
@@ -261,16 +271,17 @@ def create_incident(
 
 
 @router.get("/{delivery_id}/ocorrencias", response_model=list[OcorrenciaOut])
-def list_incidents(delivery_id: int, db: Session = Depends(get_db), _: Usuario = Depends(current_user)):
-    get_or_404(db, Entrega, delivery_id)
+def list_incidents(delivery_id: int, db: Session = Depends(get_db), user: Usuario = Depends(current_user)):
+    get_scoped_delivery(db, delivery_id, user)
     return db.scalars(select(Ocorrencia).where(Ocorrencia.entrega_id == delivery_id)).all()
 
 
 @router.put("/{delivery_id}/ocorrencias/{incident_id}", response_model=OcorrenciaOut)
 def update_incident(
     delivery_id: int, incident_id: int, data: OcorrenciaIn,
-    db: Session = Depends(get_db), _: Usuario = Depends(delivery_roles)
+    db: Session = Depends(get_db), user: Usuario = Depends(delivery_roles)
 ):
+    get_scoped_delivery(db, delivery_id, user)
     incident = get_or_404(db, Ocorrencia, incident_id)
     if incident.entrega_id != delivery_id:
         raise HTTPException(404, "Registro não encontrado")
@@ -282,8 +293,9 @@ def update_incident(
 
 @router.delete("/{delivery_id}/ocorrencias/{incident_id}", status_code=204)
 def delete_incident(
-    delivery_id: int, incident_id: int, db: Session = Depends(get_db), _: Usuario = Depends(delivery_roles)
+    delivery_id: int, incident_id: int, db: Session = Depends(get_db), user: Usuario = Depends(delivery_roles)
 ):
+    get_scoped_delivery(db, delivery_id, user)
     incident = get_or_404(db, Ocorrencia, incident_id)
     if incident.entrega_id != delivery_id:
         raise HTTPException(404, "Registro não encontrado")
@@ -295,7 +307,7 @@ def delete_incident(
 def create_receipt(
     delivery_id: int, data: ComprovanteIn, db: Session = Depends(get_db), user: Usuario = Depends(delivery_roles)
 ):
-    delivery = get_or_404(db, Entrega, delivery_id)
+    delivery = get_scoped_delivery(db, delivery_id, user)
     if user.perfil == Perfil.MOTORISTA and delivery.entregador_id != user.id:
         raise HTTPException(403, "Entrega não atribuída ao usuário")
     if delivery.status in {StatusEntrega.NAO_ENTREGUE, StatusEntrega.CANCELADA}:
@@ -309,7 +321,8 @@ def create_receipt(
 
 
 @router.get("/{delivery_id}/comprovante", response_model=ComprovanteOut)
-def get_receipt(delivery_id: int, db: Session = Depends(get_db), _: Usuario = Depends(current_user)):
+def get_receipt(delivery_id: int, db: Session = Depends(get_db), user: Usuario = Depends(current_user)):
+    get_scoped_delivery(db, delivery_id, user)
     receipt = db.scalar(select(ComprovanteEntrega).where(ComprovanteEntrega.entrega_id == delivery_id))
     if not receipt:
         raise HTTPException(404, "Comprovante não encontrado")
@@ -320,7 +333,7 @@ def get_receipt(delivery_id: int, db: Session = Depends(get_db), _: Usuario = De
 def update_receipt(
     delivery_id: int, data: ComprovanteIn, db: Session = Depends(get_db), user: Usuario = Depends(delivery_roles)
 ):
-    delivery = get_or_404(db, Entrega, delivery_id)
+    delivery = get_scoped_delivery(db, delivery_id, user)
     if user.perfil == Perfil.MOTORISTA and delivery.entregador_id != user.id:
         raise HTTPException(403, "Entrega não atribuída ao usuário")
     if user.perfil == Perfil.MOTORISTA and delivery.status == StatusEntrega.ENTREGUE:
@@ -336,7 +349,7 @@ def update_receipt(
 
 @router.delete("/{delivery_id}/comprovante", status_code=204)
 def delete_receipt(delivery_id: int, db: Session = Depends(get_db), user: Usuario = Depends(delivery_roles)):
-    delivery = get_or_404(db, Entrega, delivery_id)
+    delivery = get_scoped_delivery(db, delivery_id, user)
     if user.perfil == Perfil.MOTORISTA and delivery.entregador_id != user.id:
         raise HTTPException(403, "Entrega não atribuída ao usuário")
     if user.perfil == Perfil.MOTORISTA and delivery.status == StatusEntrega.ENTREGUE:
