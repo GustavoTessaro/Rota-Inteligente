@@ -43,7 +43,7 @@ def _button_labels(card):
 
 
 def test_generated_route_name_uses_local_datetime_without_utc_timezone():
-    with patch("app.application.datetime") as mocked_datetime:
+    with patch("app.operations_views.datetime") as mocked_datetime:
         mocked_datetime.now.return_value = datetime(2026, 8, 20, 16, 20)
         assert DeliveryApp._generated_route_name() == "Rota gerada 20/08/2026 16:20"
         mocked_datetime.now.assert_called_once_with()

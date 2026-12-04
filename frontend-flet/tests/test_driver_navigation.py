@@ -164,21 +164,21 @@ def test_greeting_time_logic():
     app.user = {"nome": "Gustavo"}
     
     # Testar manhã
-    with patch('app.application.datetime') as mock_datetime:
+    with patch('app.driver_views.datetime') as mock_datetime:
         mock_datetime.now.return_value.hour = 9
         greeting, emoji = app._get_greeting_time()
         assert greeting == "Bom dia", f"Esperado 'Bom dia' às 9h, got '{greeting}'"
         assert emoji == "⛅", f"Esperado '⛅' às 9h, got '{emoji}'"
     
     # Testar tarde
-    with patch('app.application.datetime') as mock_datetime:
+    with patch('app.driver_views.datetime') as mock_datetime:
         mock_datetime.now.return_value.hour = 15
         greeting, emoji = app._get_greeting_time()
         assert greeting == "Boa tarde", f"Esperado 'Boa tarde' às 15h, got '{greeting}'"
         assert emoji == "☀️", f"Esperado '☀️' às 15h, got '{emoji}'"
     
     # Testar noite
-    with patch('app.application.datetime') as mock_datetime:
+    with patch('app.driver_views.datetime') as mock_datetime:
         mock_datetime.now.return_value.hour = 22
         greeting, emoji = app._get_greeting_time()
         assert greeting == "Boa noite", f"Esperado 'Boa noite' às 22h, got '{greeting}'"

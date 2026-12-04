@@ -6,6 +6,18 @@ import flet_map as fmap
 from .config import MAPTILER_API_KEY
 
 
+def maptiler_base_layers():
+    return [
+        fmap.TileLayer(
+            url_template=(
+                "https://api.maptiler.com/maps/streets-v4/"
+                "{z}/{x}/{y}.png?key=" + MAPTILER_API_KEY
+            )
+        ),
+        fmap.SimpleAttribution(text="© MapTiler © OpenStreetMap contributors"),
+    ]
+
+
 class MapView:
     DEFAULT_CENTER = (-27.816, -50.325)
 
@@ -24,16 +36,7 @@ class MapView:
         if not MAPTILER_API_KEY:
             raise RuntimeError("MAPTILER_API_KEY não configurada para renderizar o mapa")
         self._marker_layer = fmap.MarkerLayer(markers=self._build_markers())
-        layers = [
-            fmap.TileLayer(
-                url_template=(
-                    "https://api.maptiler.com/maps/streets-v4/"
-                    "{z}/{x}/{y}.png?key=" + MAPTILER_API_KEY
-                ),
-            ),
-            fmap.SimpleAttribution(text="© MapTiler © OpenStreetMap contributors"),
-            self._marker_layer,
-        ]
+        layers = [*maptiler_base_layers(), self._marker_layer]
         self._control = fmap.Map(
             layers=layers,
             initial_center=fmap.MapLatitudeLongitude(*self._center()),
