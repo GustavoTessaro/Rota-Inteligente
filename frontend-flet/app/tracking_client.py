@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any
 
 
@@ -62,6 +63,16 @@ def parse_position_message(message: Any) -> dict[str, Any] | None:
     }
 
 
+def _position_time(value: Any) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        timestamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return timestamp if timestamp.tzinfo is not None else timestamp.replace(tzinfo=timezone.utc)
+
+
 def update_vehicle_state(existing: dict[str, dict[str, Any]], message: Any) -> dict[str, dict[str, Any]]:
     print(f"[TRACKING_ADMIN] mensagem recebida type={message.get('type') if isinstance(message, dict) else None}")
     if isinstance(message, dict) and message.get("type") == "rota_status":
@@ -78,8 +89,15 @@ def update_vehicle_state(existing: dict[str, dict[str, Any]], message: Any) -> d
     if not parsed:
         return existing
 
+    previous = existing.get(parsed["id"], {})
+    if previous.get("route_id") == parsed["route_id"]:
+        previous_time = _position_time(previous.get("timestamp"))
+        new_time = _position_time(parsed["timestamp"])
+        if previous_time is not None and new_time is not None and new_time < previous_time:
+            return existing
+
     updated = dict(existing)
-    updated[parsed["id"]] = {**updated.get(parsed["id"], {}), **parsed}
+    updated[parsed["id"]] = {**previous, **parsed}
     print(
         f"[TRACKING_ADMIN] rota={parsed.get('route_id')} veiculo={parsed.get('vehicle_id')} "
         f"lat={parsed.get('latitude')} lon={parsed.get('longitude')}"

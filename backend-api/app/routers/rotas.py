@@ -12,12 +12,15 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..deps import (
+    ACTIVE_ROUTE_STATUSES,
     commit,
     ensure_address_organization,
     ensure_route_access_scope,
     ensure_route_payload_scope,
     ensure_delivery_can_be_routed,
+    ensure_no_other_active_route,
     get_or_404,
+    lock_route_planning_rows,
     route_has_pending_deliveries,
     staff,
     TERMINAL_DELIVERY_STATUSES,
@@ -30,7 +33,6 @@ from ..models import (
     ComprovanteEntrega,
     Endereco,
     Entrega,
-    HistoricoEntrega,
     HistoricoEntrega,
     Organizacao,
     Pedido,
@@ -325,6 +327,7 @@ def generate_route_from_orders(data: RotaGerarIn, db: Session = Depends(get_db),
         raise HTTPException(422, "Selecione ao menos um pedido para gerar a rota")
 
     pedido_ids = list(dict.fromkeys(data.pedido_ids))
+    lock_route_planning_rows(db, Pedido, pedido_ids)
     orders = []
     organization_ids = set()
     for pedido_id in pedido_ids:
@@ -373,6 +376,8 @@ def generate_route_from_orders(data: RotaGerarIn, db: Session = Depends(get_db),
         if driver.organizacao_id != data.organizacao_id:
             raise HTTPException(422, "Motorista deve pertencer à organização da rota")
 
+    delivery_ids = db.scalars(select(Entrega.id).where(Entrega.pedido_id.in_(pedido_ids))).all()
+    lock_route_planning_rows(db, Entrega, delivery_ids)
     deliveries = []
     for pedido in orders:
         existing_deliveries = db.scalars(
@@ -386,11 +391,7 @@ def generate_route_from_orders(data: RotaGerarIn, db: Session = Depends(get_db),
         if len(eligible_deliveries) > 1:
             raise HTTPException(422, f"Pedido {pedido.id} possui múltiplas entregas operacionais")
         existing = eligible_deliveries[0] if eligible_deliveries else None
-        if existing is not None:
-            ensure_delivery_can_be_routed(db, pedido, existing)
-        else:
-            if existing_deliveries:
-                raise HTTPException(422, f"Pedido {pedido.id} não possui entrega elegível para nova rota")
+        if existing is None:
             existing = Entrega(
                 pedido_id=pedido.id,
                 entregador_id=data.motorista_id,
@@ -856,6 +857,7 @@ def get_route(rota_id: int, db: Session = Depends(get_db), user: Usuario = Depen
 
 @router.put("/{rota_id}", response_model=RotaOut)
 def update_route(rota_id: int, data: RotaCreate, db: Session = Depends(get_db), user: Usuario = Depends(staff)):
+    lock_route_planning_rows(db, Rota, [rota_id])
     rota = get_or_404(db, Rota, rota_id)
     ensure_route_access_scope(user, rota)
     ensure_route_payload_scope(user, data)
@@ -872,7 +874,8 @@ def update_route(rota_id: int, data: RotaCreate, db: Session = Depends(get_db), 
         if address_id is not None:
             address = get_or_404(db, Endereco, address_id)
             ensure_address_organization(db, address, data.organizacao_id)
-    validate_route_delivery_entries(db, data, user)
+    lock_route_planning_rows(db, Entrega, (entry.entrega_id for entry in data.entregas))
+    validate_route_delivery_entries(db, data, user, rota.id)
     for key, value in data.model_dump(exclude={"entregas"}).items():
         setattr(rota, key, value)
     rota.entregas = [RotaEntrega(**entry.model_dump()) for entry in data.entregas]
@@ -895,6 +898,7 @@ async def update_route_status(
     db: Session = Depends(get_db),
     user: Usuario = Depends(current_user),
 ):
+    lock_route_planning_rows(db, Rota, [rota_id])
     rota = get_or_404(db, Rota, rota_id)
     ensure_route_access_scope(user, rota)
     if data.entrega_id is not None and all(entry.entrega_id != data.entrega_id for entry in rota.entregas):
@@ -939,6 +943,10 @@ async def update_route_status(
     }:
         raise HTTPException(422, "Só é possível concluir ou cancelar uma rota em execução, pausada ou pronta")
     previous_status = rota.status
+    if data.status in ACTIVE_ROUTE_STATUSES and previous_status not in ACTIVE_ROUTE_STATUSES:
+        lock_route_planning_rows(db, Entrega, (entry.entrega_id for entry in rota.entregas))
+        for entry in rota.entregas:
+            ensure_no_other_active_route(db, entry.entrega, rota.id)
     if data.distancia_real is not None:
         rota.distancia_real = data.distancia_real
     if data.duracao_real is not None:
@@ -956,11 +964,12 @@ async def update_route_status(
             delivery = db.get(Entrega, entry.entrega_id)
             if delivery is None:
                 continue
-            if delivery.status not in {StatusEntrega.ENTREGUE, StatusEntrega.NAO_ENTREGUE, StatusEntrega.CANCELADA}:
+            if delivery.status not in TERMINAL_DELIVERY_STATUSES and delivery.status != StatusEntrega.EM_ROTA:
+                prior_delivery_status = delivery.status
                 delivery.status = StatusEntrega.EM_ROTA
                 db.add(HistoricoEntrega(
                     entrega_id=delivery.id,
-                    status_anterior=StatusEntrega.AGUARDANDO_COLETA.value,
+                    status_anterior=prior_delivery_status.value,
                     status_novo=StatusEntrega.EM_ROTA.value,
                     observacao="Entrega iniciada na viagem",
                     alterado_por=user.id,

@@ -61,6 +61,18 @@ def test_update_vehicle_state_prevents_duplicates_and_updates_existing():
     assert second["3"]["speed"] == 20.0
 
 
+def test_late_position_does_not_move_marker_backward():
+    payload = {"veiculo_id": 3, "rota_id": 8, "latitude": -1, "longitude": -2}
+    first = update_vehicle_state({}, {
+        "type": "rota_posicao", "payload": {**payload, "timestamp": "2026-12-04T12:00:00Z"},
+    })
+    older = update_vehicle_state(first, {
+        "type": "rota_posicao",
+        "payload": {**payload, "latitude": -3, "timestamp": "2026-12-04T08:59:00-03:00"},
+    })
+    assert older == first
+
+
 def test_route_status_removes_vehicle_for_terminal_statuses():
     state = {"3": {"vehicle_id": 3, "latitude": -1, "longitude": -2}}
 

@@ -1,9 +1,11 @@
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
 import json
 
-from app.models import Endereco, Entrega, Organizacao, Perfil, Pedido, Rota, RotaAlternativa, RotaEntrega, StatusEntrega, StatusRota, Usuario, CriterioAlternativaRota
+from app.models import Endereco, Entrega, HistoricoEntrega, Organizacao, Perfil, Pedido, Rota, RotaAlternativa, RotaEntrega, StatusEntrega, StatusRota, Usuario, CriterioAlternativaRota
 
 
 def _login(client, email, password="123456"):
@@ -89,6 +91,44 @@ def test_em_execucao_to_finalizada_logs_finalizada_completion(client):
     response = client.patch(f"/api/rotas/{route_id}/status", headers=headers, json={"status": "FINALIZADA"})
     assert response.status_code == 200, response.text
     assert _last_history(client, route_id, headers)["evento"] == "FINALIZADA"
+
+
+def test_start_and_resume_record_only_the_actual_delivery_transition(client):
+    route_id, email = _create_route(client)
+    with SessionLocal() as db:
+        delivery = db.get(Rota, route_id).entregas[0].entrega
+        delivery.status = StatusEntrega.COLETADA
+        delivery_id = delivery.id
+        db.commit()
+
+    headers = _login(client, email)
+    for status in ("EM_EXECUCAO", "PAUSADA", "EM_EXECUCAO"):
+        response = client.patch(f"/api/rotas/{route_id}/status", headers=headers, json={"status": status})
+        assert response.status_code == 200, response.text
+    with SessionLocal() as db:
+        events = db.scalars(select(HistoricoEntrega).where(HistoricoEntrega.entrega_id == delivery_id)).all()
+        assert [(event.status_anterior, event.status_novo) for event in events] == [("COLETADA", "EM_ROTA")]
+
+
+def test_failed_route_commit_returns_safe_error_and_rolls_back(client, monkeypatch):
+    route_id, email = _create_route(client)
+    headers = _login(client, email)
+
+    def fail_commit(db):
+        db.flush()
+        raise OperationalError(None, None, RuntimeError("internal error"))
+
+    monkeypatch.setattr(Session, "commit", fail_commit)
+    response = client.patch(f"/api/rotas/{route_id}/status", headers=headers, json={"status": "EM_EXECUCAO"})
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Não foi possível persistir a operação"}
+    with SessionLocal() as db:
+        route = db.get(Rota, route_id)
+        assert route.status == StatusRota.PRONTA
+        assert not route.historico
+        delivery = route.entregas[0].entrega
+        assert delivery.status == StatusEntrega.AGUARDANDO_COLETA
+        assert db.scalar(select(HistoricoEntrega.id).where(HistoricoEntrega.entrega_id == delivery.id)) is None
 
 
 def test_em_execucao_to_cancelada_logs_cancelamento(client):

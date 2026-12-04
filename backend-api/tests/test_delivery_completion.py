@@ -130,6 +130,7 @@ def test_atomic_completion_creates_receipt_and_updates_delivery_order_and_route(
         assert order.status == StatusPedido.FINALIZADO
         assert route.status == StatusRota.FINALIZADA
         assert route.progresso_percentual == 100
+        assert route.historico[-1].alterado_por == route.motorista_id
         assert db.scalar(select(HistoricoEntrega).where(HistoricoEntrega.entrega_id == delivery.id)) is not None
         from app.routers.rotas import _serialize_route_for_driver
 
@@ -242,3 +243,29 @@ def test_driver_cannot_edit_or_delete_receipt_after_delivery(client):
     )
     assert edited.status_code in {409, 422}
     assert deleted.status_code in {409, 422}
+
+
+@pytest.mark.parametrize("status", ["ENTREGUE", "NAO_ENTREGUE"])
+def test_driver_cannot_process_a_later_stop_through_status(client, status):
+    data = _create_route(client)
+    with SessionLocal() as db:
+        first = db.get(Entrega, data["delivery_id"])
+        later = Entrega(
+            pedido_id=first.pedido_id,
+            entregador_id=first.entregador_id,
+            endereco_origem_id=first.endereco_origem_id,
+            endereco_destino_id=first.endereco_destino_id,
+            status=StatusEntrega.EM_ROTA,
+        )
+        route = db.get(Rota, data["route_id"])
+        route.entregas.append(RotaEntrega(entrega=later, ordem_visita=2, sequencia_otimizada=2))
+        db.commit()
+        later_id = later.id
+
+    url = f"/api/entregas/{later_id}"
+    headers = data["driver_headers"]
+    receipt = client.post(f"{url}/comprovante", headers=headers, json={"nome_recebedor": "Maria"})
+    assert receipt.status_code == 201, receipt.text
+    result = client.patch(f"{url}/status", headers=headers, json={"status": status})
+    assert result.status_code == 409, result.text
+    assert client.get(url, headers=headers).json()["status"] == "EM_ROTA"

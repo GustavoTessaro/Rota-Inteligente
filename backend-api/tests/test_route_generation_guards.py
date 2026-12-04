@@ -53,6 +53,29 @@ def _create_delivery(db, driver, address, order, status):
     return delivery
 
 
+def test_edit_route_rejects_delivery_already_in_another_active_route(client, admin_headers):
+    driver, organization, address, order = _context()
+    with SessionLocal() as db:
+        delivery = _create_delivery(db, driver, address, order, StatusEntrega.AGUARDANDO_COLETA)
+        first = Rota(nome="Primeira", organizacao_id=organization.id, status=StatusRota.PLANEJADA)
+        first.entregas = [RotaEntrega(entrega_id=delivery.id, ordem_visita=1)]
+        second = Rota(nome="Segunda", organizacao_id=organization.id, status=StatusRota.PLANEJADA)
+        db.add_all([first, second])
+        db.commit()
+        first_id, second_id, delivery_id = first.id, second.id, delivery.id
+
+    payload = {
+        "nome": "Segunda",
+        "organizacao_id": organization.id,
+        "status": "PLANEJADA",
+        "entregas": [{"entrega_id": delivery_id, "ordem_visita": 1}],
+    }
+    response = client.put(f"/api/rotas/{second_id}", headers=admin_headers, json=payload)
+    assert response.status_code == 422, response.text
+    with SessionLocal() as db:
+        assert db.scalars(select(RotaEntrega.rota_id).where(RotaEntrega.entrega_id == delivery_id)).all() == [first_id]
+
+
 @pytest.mark.parametrize("status", [
     StatusEntrega.COLETADA,
     StatusEntrega.EM_ROTA,

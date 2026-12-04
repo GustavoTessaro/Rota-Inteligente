@@ -3,6 +3,7 @@ from decimal import Decimal
 
 from fastapi import HTTPException
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .database import get_db
@@ -71,9 +72,23 @@ def get_or_404(db: Session, model, item_id: int):
 def commit(db: Session):
     try:
         db.commit()
-    except Exception:
+    except IntegrityError as exc:
         db.rollback()
-        raise HTTPException(409, "Registro duplicado ou relacionamento inválido")
+        raise HTTPException(409, "Registro duplicado ou relacionamento inválido") from exc
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(500, "Não foi possível persistir a operação") from exc
+
+
+def lock_route_planning_rows(db: Session, model, ids):
+    # All planners take the same locks in ascending order before checking links.
+    for item_id in sorted(set(ids)):
+        db.scalar(
+            select(model.id)
+            .where(model.id == item_id)
+            .with_hint(model, "WITH (UPDLOCK, HOLDLOCK)", dialect_name="mssql")
+            .with_for_update()
+        )
 
 
 def validate_driver(db: Session, driver_id: int) -> Usuario:
@@ -230,7 +245,7 @@ def ensure_route_payload_scope(user: Usuario, data):
     raise HTTPException(403, "Perfil sem permissão para esta operação")
 
 
-def validate_route_delivery_entries(db: Session, route_data, user: Usuario):
+def validate_route_delivery_entries(db: Session, route_data, user: Usuario, route_id: int):
     entrega_ids = set()
     for entry in route_data.entregas:
         if entry.entrega_id in entrega_ids:
@@ -242,6 +257,8 @@ def validate_route_delivery_entries(db: Session, route_data, user: Usuario):
             raise HTTPException(422, "Entrega deve pertencer à organização da rota")
         if entrega.status == StatusEntrega.CANCELADA:
             raise HTTPException(422, "Entrega cancelada não pode fazer parte da rota")
+        if route_data.status in ACTIVE_ROUTE_STATUSES:
+            ensure_no_other_active_route(db, entrega, route_id)
 
 
 def ensure_delivery_can_be_routed(db: Session, pedido: Pedido, delivery: Entrega):
@@ -249,14 +266,21 @@ def ensure_delivery_can_be_routed(db: Session, pedido: Pedido, delivery: Entrega
         raise HTTPException(422, f"Pedido {pedido.id} não pode entrar em nova rota no estado {pedido.status.value}")
     if delivery.status not in PLANNABLE_DELIVERY_STATUSES:
         raise HTTPException(422, f"Entrega {delivery.id} no estado {delivery.status.value} não pode entrar em nova rota")
-    active_route = db.scalar(
-        select(Rota)
+
+    ensure_no_other_active_route(db, delivery)
+
+
+def ensure_no_other_active_route(db: Session, delivery: Entrega, route_id: int | None = None):
+    statement = (
+        select(Rota.id)
         .join(RotaEntrega, RotaEntrega.rota_id == Rota.id)
-        .where(RotaEntrega.entrega_id == delivery.id)
-        .where(Rota.status.in_(ACTIVE_ROUTE_STATUSES))
+        .where(RotaEntrega.entrega_id == delivery.id, Rota.status.in_(ACTIVE_ROUTE_STATUSES))
     )
+    if route_id is not None:
+        statement = statement.where(Rota.id != route_id)
+    active_route = db.scalar(statement)
     if active_route is not None:
-        raise HTTPException(422, f"Entrega {delivery.id} já está vinculada à rota ativa {active_route.id}")
+        raise HTTPException(422, f"Entrega {delivery.id} já está vinculada à rota ativa {active_route}")
 
 
 def route_has_pending_deliveries(db: Session, rota: Rota) -> bool:
@@ -285,7 +309,7 @@ def recalculate_route_progress(db: Session, rota: Rota) -> int:
     return rota.progresso_percentual
 
 
-def finalize_route_if_complete(db: Session, rota: Rota):
+def finalize_route_if_complete(db: Session, rota: Rota, user_id: int):
     if rota.status in {StatusRota.FINALIZADA, StatusRota.CANCELADA}:
         return False
     if rota.status not in {StatusRota.EM_EXECUCAO, StatusRota.PAUSADA}:
@@ -304,7 +328,7 @@ def finalize_route_if_complete(db: Session, rota: Rota):
         status_novo=StatusRota.FINALIZADA.value,
         observacao="Rota concluída automaticamente após processamento de todas as entregas",
         entrega_id=None,
-        alterado_por=1,
+        alterado_por=user_id,
     ))
     return True
 
@@ -339,7 +363,7 @@ def apply_delivery_status(db: Session, delivery: Entrega, new_status: StatusEntr
     )
     if route is not None:
         recalculate_route_progress(db, route)
-        finalize_route_if_complete(db, route)
+        finalize_route_if_complete(db, route, user_id)
 
 
 def geocode_address(db: Session, endereco: Endereco) -> dict:
