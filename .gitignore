@@ -21,3 +21,12 @@ backend-api/.secrets/
 **/google-credentials*.json
 frontend-flet/app/generated_config.py
 backend-api/secrets
+
+# Local IDE settings and diagnostic output
+/.idea/
+tmp_*.py
+pytest_output.txt
+
+# Local SQLite databases
+*.sqlite
+*.sqlite3
