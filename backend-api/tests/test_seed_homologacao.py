@@ -16,6 +16,37 @@ DEMO_ROUTE_NAMES = {
 pytestmark = pytest.mark.with_demo_routes
 
 
+def test_selected_alternative_drives_read_models_for_existing_demo_routes(client, admin_headers):
+    from app.models import CriterioAlternativaRota, StatusRota
+
+    with SessionLocal() as db:
+        route = db.scalar(select(Rota).join(Rota.alternativa_escolhida).where(
+            Rota.alternativa_escolhida.has(criterio=CriterioAlternativaRota.MAIS_CURTA)
+        ))
+        assert route.distancia_prevista == Decimal("7.90")
+        assert route.duracao_prevista == Decimal("0.90")
+        route.distancia_prevista = Decimal("8.60")
+        route.duracao_prevista = Decimal("0.60")
+        route.route_geometry = "stale"
+        route.status = StatusRota.EM_EXECUCAO
+        route_id = route.id
+        db.commit()
+
+    login = client.post("/api/auth/login", json={"email": "motorista1@sistema.com", "senha": "123456"})
+    assert login.status_code == 200
+    driver_headers = {"Authorization": f"Bearer {login.json()['token']}"}
+    details = client.get(f"/api/rotas/{route_id}", headers=admin_headers)
+    running = client.get("/api/rotas/motorista/atual", headers=driver_headers)
+    listing = client.get("/api/rotas", headers=driver_headers)
+
+    assert details.status_code == running.status_code == listing.status_code == 200
+    for payload in (details.json(), running.json(), next(item for item in listing.json() if item["id"] == route_id)):
+        assert payload["id"] == route_id
+        assert (payload["distancia_prevista"], payload["duracao_prevista"], payload["route_geometry"]) == (7.9, 0.9, None)
+    with SessionLocal() as db:
+        assert db.get(Rota, route_id).distancia_prevista == Decimal("8.60")
+
+
 def _fake_geocode(db, address):
     address.latitude = Decimal("-27.815000")
     address.longitude = Decimal("-50.325000")

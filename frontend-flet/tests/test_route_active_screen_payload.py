@@ -66,7 +66,11 @@ def _render_running_route_for_profile(profile, destination):
 
     app.driver_route_view(42)
 
-    actions_column = app.content.controls[1].content.controls[-1]
+    route_controls = app.content.controls[1].content.controls
+    map_index = next(index for index, control in enumerate(route_controls)
+                     if isinstance(control, ft.Text) and control.value == "Mapa")
+    actions_column = route_controls[map_index - 1]
+    assert isinstance(actions_column, ft.Column)
     stop_card = app.content.controls[2].content.controls[2]
     return app, actions_column.controls[0], stop_card
 

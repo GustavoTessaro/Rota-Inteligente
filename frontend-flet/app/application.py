@@ -21,7 +21,7 @@ from .dashboard_utils import DASHBOARD_INDICATORS, DashboardRefreshController, g
 from .driver_location_tracking import DriverLocationTracking
 from .driver_views import DriverViews
 from .geolocation_provider import GeolocationPermissionDenied, GeolocationProvider, GeolocationServiceUnavailable
-from .map_view import MapView
+from .map_view import MapTilesNotConfigured, MapView
 from .operations_views import OperationsViews
 from .tracking_client import build_marker, update_vehicle_state
 
@@ -69,13 +69,15 @@ class DeliveryApp(DriverViews, OperationsViews, AdministrationViews):
         self.content = ft.Column(
             expand=True,
             scroll=ft.ScrollMode.AUTO,
+            alignment=ft.MainAxisAlignment.START,
             horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
         )
 
     def start(self):
-        self.page.title = "Rota Inteligente" #window title
+        self.page.title = "Rota Inteligente"
         self.page.theme_mode = ft.ThemeMode.LIGHT
         self.page.theme = ft.Theme(color_scheme_seed=ft.Colors.BLUE_900)
+        self.page.bgcolor = ft.Colors.BLUE_GREY_50
         self.page.padding = 0
         self.show_login()
 
@@ -168,12 +170,15 @@ class DeliveryApp(DriverViews, OperationsViews, AdministrationViews):
             self.dashboard_map_view = MapView(
                 markers=markers,
                 height=320,
-                width=760,
+                width=None,
                 on_marker_click=self._select_route_marker,
                 selected_marker_id=getattr(self, "selected_marker_id", None),
                 title="Motoristas em atividade",
             )
-            self.map_control = self.dashboard_map_view.build()
+            try:
+                self.map_control = self.dashboard_map_view.build()
+            except MapTilesNotConfigured:
+                self.map_control = self.dashboard_map_view.tile_notice
         else:
             self.dashboard_map_view.set_markers(markers)
         return self.map_control
@@ -430,22 +435,37 @@ class DeliveryApp(DriverViews, OperationsViews, AdministrationViews):
     def show_login(self):
         email = ft.TextField(
             label="E-mail",
-            value="admin@sistema.com",
             prefix_icon=ft.Icons.EMAIL,
+            keyboard_type=ft.KeyboardType.EMAIL,
             on_submit=lambda _: password.focus(),
         )
         password = ft.TextField(
-            label="Senha", value="123456", password=True, can_reveal_password=True,
+            label="Senha", password=True, can_reveal_password=True,
             prefix_icon=ft.Icons.LOCK,
             on_submit=lambda event: submit(event),
         )
 
         def submit(_):
+            if submit_button.disabled:
+                return
+            submit_button.disabled = True
+            progress.visible = True
+            self.page.update()
             try:
-                self.user = self.api.login(email.value.strip(), password.value)
-                self.show_shell()
+                self.user = self.api.login((email.value or "").strip(), password.value or "")
             except ApiError as exc:
+                submit_button.disabled = False
+                progress.visible = False
+                self.page.update()
                 self.notify(str(exc), True)
+            else:
+                self.show_shell()
+
+        submit_button = ft.FilledButton("Entrar", icon=ft.Icons.LOGIN, on_click=submit, height=48)
+        progress = ft.Column([
+            ft.ProgressBar(),
+            ft.Text("Conectando ao servidor… A primeira conexão pode levar alguns segundos.", size=12),
+        ], spacing=6, visible=False)
 
         logo_control = (
             ft.Image(
@@ -461,23 +481,33 @@ class DeliveryApp(DriverViews, OperationsViews, AdministrationViews):
         self.page.clean()
         self.page.add(
             ft.Container(
-                content=ft.Column(
+                ft.Column(
                     [
-                        logo_control,
-                        #ft.Text("Gestão de Entregas", size=28, weight=ft.FontWeight.BOLD),
-                        ft.Text("Acesse sua operação:", color=ft.Colors.GREY_700, weight=ft.FontWeight.BOLD),
-                        email, password,
-                        ft.FilledButton("Entrar", icon=ft.Icons.LOGIN, on_click=submit, height=48),
+                        ft.Container(
+                            ft.Column(
+                                [
+                                    logo_control,
+                                    ft.Text("Acesse sua operação", size=20, weight=ft.FontWeight.BOLD,
+                                            text_align=ft.TextAlign.CENTER),
+                                    email, password,
+                                    submit_button, progress,
+                                ],
+                                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                                spacing=18,
+                            ),
+                            width=420,
+                            margin=12,
+                            padding=24,
+                            border_radius=20,
+                            bgcolor=ft.Colors.WHITE,
+                            shadow=ft.BoxShadow(blur_radius=25, color=ft.Colors.BLACK12),
+                        ),
                     ],
-                    horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-                    tight=True,
-                    spacing=18,
+                    tight=True, scroll=ft.ScrollMode.AUTO,
+                    horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                 ),
-                width=420,
-                padding=30,
-                border_radius=20,
-                bgcolor=ft.Colors.WHITE,
-                shadow=ft.BoxShadow(blur_radius=25, color=ft.Colors.BLACK12),
+                expand=True,
+                alignment=ft.alignment.center,
             )
         )
         self.page.horizontal_alignment = ft.CrossAxisAlignment.CENTER
@@ -557,15 +587,27 @@ class DeliveryApp(DriverViews, OperationsViews, AdministrationViews):
             else:
                 self.notify("Tela não disponível na navegação atual.", True)
 
+        viewport_width = getattr(self.page, "width", None)
+        expanded_menu = not driver and isinstance(viewport_width, (int, float)) and viewport_width >= 1100
         rail = ft.NavigationRail(
             selected_index=0,
-            label_type=ft.NavigationRailLabelType.ALL,
+            extended=expanded_menu,
+            label_type=ft.NavigationRailLabelType.NONE if expanded_menu else ft.NavigationRailLabelType.SELECTED,
             destinations=destinations,
             on_change=navigate,
+            visible=not driver,
         )
         self.navigation_rail = rail
-        self.navigation_rail_divider = ft.VerticalDivider(width=1)
+        self.navigation_rail_divider = ft.VerticalDivider(width=1, visible=not driver)
         self.page.clean()
+        self.page.navigation_bar = ft.NavigationBar(
+            selected_index=0,
+            destinations=[
+                ft.NavigationBarDestination(icon=item.icon, label=item.label)
+                for item in destinations
+            ],
+            on_change=navigate,
+        ) if driver else None
         self.page.horizontal_alignment = ft.CrossAxisAlignment.STRETCH
         self.page.vertical_alignment = ft.MainAxisAlignment.START
         self.connection_indicator = ft.Container(
@@ -573,18 +615,22 @@ class DeliveryApp(DriverViews, OperationsViews, AdministrationViews):
             padding=12,
         )
         self.page.appbar = ft.AppBar(
-            title=ft.GestureDetector(
-                content=ft.Image(
+            leading=None if driver else ft.IconButton(
+                ft.Icons.MENU, tooltip="Mostrar ou ocultar menu", on_click=lambda _: self._toggle_navigation_rail()
+            ),
+            title=ft.Image(
                     src=str(APP_LOGO_PATH),
                     width=100,
                     height=30,
                     fit=ft.ImageFit.CONTAIN,
-                ),
-                on_tap=lambda _: self._toggle_navigation_rail(),
             ),
             actions=[
-                self.connection_indicator,
-                ft.Container(ft.Text(f'{self.user["nome"]} · {self.user["perfil"]}'), padding=12),
+                *([] if driver else [
+                    self.connection_indicator,
+                    ft.Container(ft.Text(
+                        f'{self.user["nome"]} · {self.user["perfil"]}', max_lines=1, overflow=ft.TextOverflow.ELLIPSIS,
+                    ), padding=12, width=220),
+                ]),
                 ft.IconButton(ft.Icons.LOGOUT, tooltip="Sair", on_click=lambda _: self.logout()),
             ],
         )
@@ -592,7 +638,11 @@ class DeliveryApp(DriverViews, OperationsViews, AdministrationViews):
         if driver and self.geolocation_provider.control not in self.page.overlay:
             self.page.overlay.append(self.geolocation_provider.control)
         self.page.on_disconnect = lambda _: self._stop_driver_tracking()
-        self.page.add(ft.Row([rail, self.navigation_rail_divider, self.content], expand=True))
+        self.page.add(ft.Row(
+            [rail, self.navigation_rail_divider, self.content],
+            expand=True,
+            vertical_alignment=ft.CrossAxisAlignment.STRETCH,
+        ))
         self.dashboard_active = True
         self.dashboard_screen_visible = True
         self._start_dashboard_refresh_loop()
@@ -607,28 +657,54 @@ class DeliveryApp(DriverViews, OperationsViews, AdministrationViews):
         self.dashboard_refresh_controller.stop()
         self._disconnect_tracking_socket()
         self.page.appbar = None
+        self.page.navigation_bar = None
         self.show_login()
 
     def heading(self, title, subtitle=""):
         return ft.Column([
             ft.Text(title, size=26, weight=ft.FontWeight.BOLD),
-            ft.Text(subtitle, color=ft.Colors.GREY_700),
-        ])
+            *([ft.Text(subtitle, color=ft.Colors.GREY_700)] if subtitle else []),
+        ], spacing=4)
 
     def header_bar(self, title, subtitle="", actions=None):
+        heading = self.heading(title, subtitle)
+        if not actions:
+            return ft.Container(heading, padding=16)
+        heading.col = {"xs": 12, "md": 7}
+        return ft.Container(ft.ResponsiveRow([
+            heading,
+            ft.Row(actions, col={"xs": 12, "md": 5}, wrap=True),
+        ], vertical_alignment=ft.CrossAxisAlignment.CENTER, run_spacing=8), padding=16)
+
+    def filter_bar(self, *controls):
+        return ft.Container(ft.Row(list(controls), wrap=True, spacing=8, run_spacing=8),
+                            padding=ft.padding.symmetric(horizontal=16, vertical=8))
+
+    def listing_panel(self, rows, empty_message):
+        entries = []
+        for row in rows:
+            if entries:
+                entries.append(ft.Divider(height=1, color=ft.Colors.BLUE_GREY_100))
+            entries.append(row)
         return ft.Container(
-            ft.Row(
-                [
-                    self.heading(title, subtitle),
-                    ft.Row(actions or [], tight=True, alignment=ft.MainAxisAlignment.END),
-                ],
-                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                vertical_alignment=ft.CrossAxisAlignment.START,
-                expand=True,
-            ),
-            padding=20,
-            width=float("inf"),
+            ft.Column(entries or [ft.Text(empty_message)], spacing=0),
+            margin=ft.margin.symmetric(horizontal=16, vertical=8),
+            padding=12, border_radius=12, bgcolor=ft.Colors.WHITE,
         )
+
+    @staticmethod
+    def status_label(value):
+        labels = {
+            "NAO_ENTREGUE": "Não entregue",
+            "EM_EXECUCAO": "Em execução",
+            "EM_MANUTENCAO": "Em manutenção",
+            "MANUTENCAO": "Manutenção",
+            "DISPONIVEL": "Disponível",
+            "OTIMIZANDO": "Em planejamento",
+            "BAIXA": "Baixa",
+            "MEDIA": "Média",
+        }
+        return labels.get(value, value.replace("_", " ").capitalize()) if value else "—"
 
     def _update_dashboard_controls(self, data):
         values = get_dashboard_indicator_values(data)
@@ -636,6 +712,39 @@ class DeliveryApp(DriverViews, OperationsViews, AdministrationViews):
             control.value = str(values.get(key, 0))
         self._refresh_map_markers()
         self.page.update()
+
+    def _dashboard_monitor(self):
+        dashboard_markers = []
+        for state in self.vehicle_states.values():
+            lat = state.get("latitude")
+            lng = state.get("longitude")
+            if lat is None or lng is None:
+                continue
+            label = state.get("title") or f"Motorista {state.get('vehicle_id')}"
+            route_id = state.get("route_id")
+            dashboard_markers.append({
+                "id": state.get("id"),
+                "lat": lat,
+                "lng": lng,
+                "title": label,
+                "label": f"Rota #{route_id}" if route_id else label,
+                "route_id": route_id,
+            })
+        map_control = self._ensure_dashboard_map(dashboard_markers)
+        return ft.Container(
+            ft.Column([
+                ft.Text("Monitoramento de motoristas", weight=ft.FontWeight.BOLD),
+                ft.Text("Clique em um marcador para abrir a tela de Rotas e selecionar o motorista."),
+                ft.Divider(height=10),
+                *([self.dashboard_map_view.tile_notice]
+                  if map_control is not self.dashboard_map_view.tile_notice else []),
+                map_control,
+            ], horizontal_alignment=ft.CrossAxisAlignment.STRETCH),
+            padding=20,
+            border_radius=14,
+            bgcolor=ft.Colors.WHITE,
+            shadow=ft.BoxShadow(blur_radius=12, color=ft.Colors.BLACK12),
+        )
 
     def dashboard_view(self):
         if self.user["perfil"] == "MOTORISTA":
@@ -741,32 +850,16 @@ class DeliveryApp(DriverViews, OperationsViews, AdministrationViews):
                 for item in data.get("proximas_rotas", [])
             ]
 
-            dashboard_markers = []
-            for state in self.vehicle_states.values():
-                lat = state.get("latitude")
-                lng = state.get("longitude")
-                if lat is None or lng is None:
-                    continue
-                label = state.get("title") or f"Motorista {state.get('vehicle_id')}"
-                route_id = state.get("route_id")
-                dashboard_markers.append({
-                    "id": state.get("id"),
-                    "lat": lat,
-                    "lng": lng,
-                    "title": label,
-                    "label": f"Rota #{route_id}" if route_id else label,
-                    "route_id": route_id,
-                })
-            map_control = self._ensure_dashboard_map(dashboard_markers)
-            graph_panel = lambda chart: ft.Container(
-                chart,
-                width=360,
-                height=180,
-                padding=12,
-                border_radius=14,
-                bgcolor=ft.Colors.WHITE,
-                shadow=ft.BoxShadow(blur_radius=12, color=ft.Colors.BLACK12),
-            )
+            def graph_panel(chart):
+                return ft.Container(
+                    ft.Column([chart], scroll=ft.ScrollMode.AUTO, spacing=8),
+                    width=360,
+                    height=180,
+                    padding=12,
+                    border_radius=14,
+                    bgcolor=ft.Colors.WHITE,
+                    shadow=ft.BoxShadow(blur_radius=12, color=ft.Colors.BLACK12),
+                )
 
             self.content.controls = [
                 self.header_bar("Dashboard", "Indicadores e monitoramento operacional"),
@@ -779,18 +872,7 @@ class DeliveryApp(DriverViews, OperationsViews, AdministrationViews):
                     graph_panel(vehicle_chart),
                     graph_panel(evolution_chart),
                 ], wrap=True, spacing=12), padding=20),
-                ft.Container(
-                    ft.Column([
-                        ft.Text("Monitoramento de motoristas", weight=ft.FontWeight.BOLD),
-                        ft.Text("Clique em um marcador para abrir a tela de Rotas e selecionar o motorista."),
-                        ft.Divider(height=10),
-                        map_control,
-                    ]),
-                    padding=20,
-                    border_radius=14,
-                    bgcolor=ft.Colors.WHITE,
-                    shadow=ft.BoxShadow(blur_radius=12, color=ft.Colors.BLACK12),
-                ),
+                self._dashboard_monitor(),
                 ft.Container(ft.Row([
                     ft.Container(ft.Column([ft.Text("Últimas entregas", weight=ft.FontWeight.BOLD)] + (latest_deliveries or [ft.Text("Nenhuma entrega encontrada.")]), tight=True), width=360, height=180, padding=12, border_radius=14, bgcolor=ft.Colors.WHITE, shadow=ft.BoxShadow(blur_radius=12, color=ft.Colors.BLACK12)),
                     ft.Container(ft.Column([ft.Text("Próximas rotas", weight=ft.FontWeight.BOLD)] + (next_routes or [ft.Text("Nenhuma rota agendada.")]), tight=True), width=360, height=180, padding=12, border_radius=14, bgcolor=ft.Colors.WHITE, shadow=ft.BoxShadow(blur_radius=12, color=ft.Colors.BLACK12)),
@@ -800,7 +882,20 @@ class DeliveryApp(DriverViews, OperationsViews, AdministrationViews):
             self.page.update()
             self.dashboard_screen_visible = True
         except ApiError as exc:
-            self.notify(str(exc), True)
+            self.dashboard_initialized = False
+            self.dashboard_metric_texts = []
+            self.content.controls = [
+                self.header_bar("Dashboard", "Indicadores e monitoramento operacional"),
+                ft.Container(ft.Column([
+                    ft.Text("Indicadores indisponíveis", weight=ft.FontWeight.BOLD),
+                    ft.Text(str(exc)),
+                    ft.OutlinedButton("Tentar novamente", icon=ft.Icons.REFRESH,
+                                      on_click=lambda _: self.dashboard_view()),
+                ]), padding=16, border_radius=14, bgcolor=ft.Colors.WHITE),
+                self._dashboard_monitor(),
+            ]
+            self.dashboard_screen_visible = True
+            self.page.update()
 
     # ===================================================================
     # Phase 2: Driver Dashboard
@@ -884,7 +979,7 @@ class DeliveryApp(DriverViews, OperationsViews, AdministrationViews):
                             bgcolor=ft.Colors.INDIGO_50,
                         ),
                         ft.Text("Dados Pessoais", size=16, weight=ft.FontWeight.BOLD, color=ft.Colors.INDIGO),
-                        ft.Column(profile_items, spacing=12),
+                        ft.Column(profile_items, spacing=12, horizontal_alignment=ft.CrossAxisAlignment.STRETCH),
                         ft.Divider(),
                         ft.FilledButton(
                             "Sair",
@@ -894,6 +989,7 @@ class DeliveryApp(DriverViews, OperationsViews, AdministrationViews):
                         ),
                     ],
                     spacing=16,
+                    horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
                 ),
                 padding=20,
             ),
@@ -906,6 +1002,16 @@ class DeliveryApp(DriverViews, OperationsViews, AdministrationViews):
             self.page.update()
 
     def open_dialog(self, dialog):
+        if isinstance(dialog, ft.AlertDialog):
+            dialog.inset_padding = ft.padding.symmetric(horizontal=16, vertical=16)
+            dialog.actions_overflow_button_spacing = 8
+            viewport_height = getattr(self.page, "height", None)
+            if (
+                isinstance(viewport_height, (int, float)) and viewport_height > 0
+                and isinstance(dialog.content, ft.Column)
+                and dialog.content.scroll is not None and dialog.content.height is not None
+            ):
+                dialog.content.height = min(dialog.content.height, max(100, viewport_height - 160))
         self.page.open(dialog)
         self.page.update()
 

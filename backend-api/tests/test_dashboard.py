@@ -1,5 +1,5 @@
 #tests/test_dashboard.py
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 
 from fastapi.testclient import TestClient
@@ -89,6 +89,24 @@ def test_dashboard_endpoint_returns_live_metrics(client: TestClient, admin_heade
     assert data['rotas_em_execucao'] >= 1
     assert data['veiculos_disponiveis'] >= 1
     assert data['motoristas_ativos'] >= 1
+
+
+def test_dashboard_daily_count_and_chart_use_the_same_day_boundary(client, admin_headers):
+    start = datetime.combine(datetime.now().date(), time.min)
+    with SessionLocal() as db:
+        deliveries = db.scalars(select(Entrega).order_by(Entrega.id)).all()
+        for delivery in deliveries:
+            delivery.criado_em = start - timedelta(days=10)
+        deliveries[0].criado_em = start - timedelta(seconds=1)
+        deliveries[1].criado_em = start
+        deliveries[2].criado_em = start + timedelta(days=1)
+        db.commit()
+
+    response = client.get("/api/relatorios/dashboard", headers=admin_headers)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["entregas_hoje"] == 1
+    assert [row["quantidade"] for row in data["evolucao_diaria_entregas"]][-2:] == [1, 1]
 
 
 def test_delivery_report_summary_uses_same_filtered_set(client: TestClient, admin_headers: dict) -> None:

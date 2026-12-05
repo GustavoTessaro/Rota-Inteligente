@@ -70,8 +70,7 @@ def test_delivery_order_toggle_state_update():
     assert view_call_count == 6, "Ambas as chamadas devem reconstruir a view"
 
 
-def test_delivery_management_orders_box_scrolls_both_axes():
-    """Verifica scroll horizontal e vertical sem alterar as dimensões do painel."""
+def test_delivery_management_orders_box_uses_column_width_with_vertical_scroll():
     from unittest.mock import MagicMock
     import flet as ft
     from app.application import DeliveryApp
@@ -89,13 +88,16 @@ def test_delivery_management_orders_box_scrolls_both_axes():
     app.delivery_management_view()
 
     main_layout = app.content.controls[1].content
+    assert isinstance(main_layout, ft.ResponsiveRow)
+    assert [column.col for column in main_layout.controls] == [
+        {"xs": 12, "md": 7}, {"xs": 12, "md": 5},
+    ]
     orders_box = main_layout.controls[0].controls[1]
-    horizontal_scroll = orders_box.content
-    vertical_scroll = horizontal_scroll.controls[0]
-
-    assert horizontal_scroll.scroll == ft.ScrollMode.AUTO
+    vertical_scroll = orders_box.content
+    assert main_layout.controls[0].horizontal_alignment == ft.CrossAxisAlignment.STRETCH
+    assert vertical_scroll.horizontal_alignment == ft.CrossAxisAlignment.STRETCH
     assert vertical_scroll.scroll == ft.ScrollMode.AUTO
-    assert orders_box.width == 520
+    assert orders_box.width is None
     assert orders_box.height == 420
 
 

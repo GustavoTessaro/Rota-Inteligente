@@ -45,6 +45,67 @@ def test_map_view_requires_maptiler_configuration(monkeypatch):
         MapView().build()
 
 
+def test_tile_failure_displays_safe_notice_once(monkeypatch):
+    view = MapView()
+    tile = _layers_of(view.build(), fmap.TileLayer)[0]
+    updates = []
+    monkeypatch.setattr(view.tile_notice, "update", lambda: updates.append(True))
+    assert view.tile_notice.visible is False
+
+    tile.on_image_error(None)
+    tile.on_image_error(None)
+
+    assert view.tile_notice.visible is True
+    assert updates == [True]
+    assert "test-only-value" not in view.tile_notice.value
+    assert "http" not in view.tile_notice.value
+
+
+def test_driver_keeps_native_map_and_markers_when_tiles_are_unconfigured(monkeypatch):
+    from app.application import DeliveryApp
+
+    monkeypatch.setattr(map_view_module, "MAPTILER_API_KEY", "")
+    app = DeliveryApp.__new__(DeliveryApp)
+    route = {"origem": {"latitude": -27.815, "longitude": -50.326}}
+
+    panel = app._render_driver_map_native(route, [])
+    notice, control = panel.controls
+    assert notice.visible is True
+    assert isinstance(control, fmap.Map)
+    assert len(_layers_of(control, fmap.MarkerLayer)[0].markers) == 1
+    assert not _layers_of(control, fmap.TileLayer)
+
+
+def test_driver_map_without_coordinates_does_not_render_a_default_city():
+    from app.application import DeliveryApp
+
+    app = DeliveryApp.__new__(DeliveryApp)
+    panel = app._render_driver_map_native({"origem": {"cidade": "São Paulo"}}, [
+        {"destino": {"latitude": 999, "longitude": 0}},
+    ])
+    assert isinstance(panel, ft.Container)
+    assert "não tem coordenadas válidas" in panel.content.value
+
+
+def test_dashboard_error_keeps_monitor_and_retry_recovers():
+    from unittest.mock import MagicMock
+    from app.api_client import ApiError
+    from app.application import DeliveryApp
+
+    app = DeliveryApp(MagicMock())
+    app.user = {"perfil": "ADMIN"}
+    app.api.request = MagicMock(side_effect=[ApiError("Falha temporária"), {"entregas_hoje": 3}])
+    app.dashboard_view()
+    assert app.dashboard_initialized is False
+    assert not app.dashboard_metric_texts
+    assert app.content.controls[-1].content.controls[-1] is app.map_control
+    retry = app.content.controls[1].content.controls[-1]
+    assert retry.text == "Tentar novamente"
+    retry.on_click(None)
+    assert app.dashboard_initialized is True
+    assert dict(app.dashboard_metric_texts)["entregas_hoje"].value == "3"
+
+
 def test_map_view_empty_state_keeps_real_map():
     control = MapView().build()
 

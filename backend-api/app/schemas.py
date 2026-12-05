@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Any
 import re
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from .models import CriterioAlternativaRota, Perfil, Prioridade, StatusEntrega, StatusPedido, StatusVeiculo, StatusRota, TipoEventoRota, TipoVeiculo
 
@@ -446,8 +446,8 @@ class RotaOut(ORMModel):
     origem_endereco_id: int | None
     destino_endereco_id: int | None
     carga_confirmada: bool = False
-    distancia_prevista: float = Field(default=0.0, ge=0)
-    duracao_prevista: float = Field(default=0.0, ge=0)
+    distancia_prevista: float = Field(default=0.0, ge=0, validation_alias=AliasChoices("distancia_do_plano", "distancia_prevista"))
+    duracao_prevista: float = Field(default=0.0, ge=0, validation_alias=AliasChoices("duracao_do_plano", "duracao_prevista"))
     distancia_real: float = Field(default=0.0, ge=0)
     duracao_real: float = Field(default=0.0, ge=0)
     progresso_percentual: int
@@ -457,7 +457,7 @@ class RotaOut(ORMModel):
     combustivel_final: Decimal | None
     google_route_id: str | None
     google_optimization_request_id: str | None
-    route_geometry: str | None
+    route_geometry: str | None = Field(validation_alias=AliasChoices("geometria_do_plano", "route_geometry"))
     observacoes: str | None
     criado_em: datetime
     atualizado_em: datetime

@@ -37,6 +37,7 @@ def _ensure_demo_route(
 ) -> Rota:
     route = db.scalar(select(Rota).where(Rota.nome == name))
     if route is None:
+        is_short = selected_criterion == CriterioAlternativaRota.MAIS_CURTA
         route = Rota(
             nome=name,
             descricao="Rota demonstrativa do fluxo de alternativas",
@@ -47,8 +48,8 @@ def _ensure_demo_route(
             data_planejada=datetime.now(),
             origem_endereco_id=organization.endereco_id,
             destino_endereco_id=deliveries[-1].endereco_destino_id,
-            distancia_prevista=Decimal(distance_fast),
-            duracao_prevista=Decimal(duration_fast),
+            distancia_prevista=Decimal(distance_short if is_short else distance_fast),
+            duracao_prevista=Decimal(duration_short if is_short else duration_fast),
             progresso_percentual=0,
         )
         db.add(route)

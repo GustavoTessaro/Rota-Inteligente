@@ -6,7 +6,7 @@ import flet as ft
 import flet_map as fmap
 
 from .api_client import ApiError
-from .map_view import MapView, maptiler_base_layers
+from .map_view import MapView, maptiler_base_layers, tile_status_notice
 
 
 TERMINAL_DELIVERY_STATUSES = {"ENTREGUE", "NAO_ENTREGUE", "CANCELADA"}
@@ -38,7 +38,7 @@ class DriverViews:
                 self.header_bar("Dashboard", "Sua operação de hoje"),
                 greeting_card,
                 vehicle_card,
-                ft.Container(ft.Row(indicator_cards, wrap=True, spacing=12), padding=20),
+                ft.Container(ft.ResponsiveRow(indicator_cards, spacing=12, run_spacing=12), padding=12),
                 mission_card,
             ]
             self.page.update()
@@ -209,7 +209,7 @@ class DriverViews:
                     ft.Text(ind["label"], size=12, color=ft.Colors.GREY_700),
                 ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=4),
                 padding=16,
-                width=160,
+                col={"xs": 6, "md": 3},
                 border_radius=12,
                 bgcolor=ft.Colors.WHITE,
                 border=ft.border.all(1, ft.Colors.GREY_300),
@@ -403,7 +403,7 @@ class DriverViews:
                         endereco = stop.get("address") or stop.get("destino") or {}
                         break
 
-            # Mapa real com tiles OSM, marcadores do payload e route_geometry.
+            # Mapa nativo com marcadores e geometria da rota.
             operation_name = (route.get("organizacao") or {}).get("nome") or "Operação não informada"
             route_map = self._render_driver_map_native(route, stops, next_stop)
 
@@ -434,8 +434,8 @@ class DriverViews:
                             ),
                             ft.Column([
                                 ft.Text(f"Parada {index}: {client_name}", size=12, weight=ft.FontWeight.BOLD),
-                                ft.Text(formatted_address, size=11, color=ft.Colors.GREY_700),
-                                ft.Text(f"Telefone: {client_phone}", size=11, color=ft.Colors.GREY_700),
+                                ft.Text(formatted_address, size=12, color=ft.Colors.GREY_700),
+                                ft.Text(f"Telefone: {client_phone}", size=12, color=ft.Colors.GREY_700),
                                 *([ft.Text(f"Observações: {client_notes}", size=11, color=ft.Colors.GREY_700)] if client_notes else []),
                                 ft.Text(f"Status: {delivery_status.replace('_', ' ')} • Pedido: #{delivery.get('pedido_id', '--')}", size=10, color=ft.Colors.GREY_600),
                             ], spacing=2, expand=True),
@@ -529,6 +529,7 @@ class DriverViews:
                         ft.OutlinedButton(
                             "Navegador",
                             expand=True,
+                            height=48,
                             on_click=open_current_delivery_navigation,
                         ),
                     ], spacing=12))
@@ -536,10 +537,10 @@ class DriverViews:
                     action_buttons.append(pause_button)
                 if next_stop:
                     action_buttons.append(
-                        ft.OutlinedButton(
+                        ft.FilledButton(
                             "Entregue",
                             icon=ft.Icons.DONE,
-                            expand=True,
+                            height=48,
                             on_click=lambda _: self.receipt_dialog(next_stop.get("delivery", {}).get("id"), route.get("id")),
                         )
                     )
@@ -547,7 +548,7 @@ class DriverViews:
                         ft.OutlinedButton(
                             "Não entregue",
                             icon=ft.Icons.CANCEL,
-                            expand=True,
+                            height=48,
                             on_click=lambda _: self._mark_delivery_as_not_delivered(route, next_stop),
                         )
                     )
@@ -555,7 +556,7 @@ class DriverViews:
                         ft.OutlinedButton(
                             "Registrar ocorrência",
                             icon=ft.Icons.REPORT_PROBLEM,
-                            expand=True,
+                            height=48,
                             on_click=lambda _: self.incident_dialog({"id": next_stop.get("delivery", {}).get("id")}),
                         )
                     )
@@ -596,6 +597,7 @@ class DriverViews:
                 size=12,
                 color=ft.Colors.GREY_700,
             )
+            progress = int(route.get("progresso_percentual") or 0)
 
             self.content.controls = [
                 self.header_bar("Rota Ativa", f"#{route.get('id')} · {route.get('nome', 'Rota')}", actions=[
@@ -603,17 +605,19 @@ class DriverViews:
                 ]),
                 ft.Container(
                     content=ft.Column([
-                        ft.Row([
+                        ft.ResponsiveRow([
                             ft.Column([
                                 ft.Text("Operação", size=12, color=ft.Colors.GREY_700),
                                 ft.Text(operation_name, size=16, weight=ft.FontWeight.BOLD, color=ft.Colors.INDIGO),
-                            ]),
+                            ], col={"xs": 12, "sm": 7}, spacing=4),
                             ft.Column([
                                 ft.Text("Status", size=12, color=ft.Colors.GREY_700),
                                 ft.Text(route_status.replace("_", " "), size=16, weight=ft.FontWeight.BOLD, color=ft.Colors.INDIGO),
-                            ]),
-                        ], spacing=24),
+                            ], col={"xs": 12, "sm": 5}, spacing=4),
+                        ], run_spacing=8),
                         self.gps_status_text,
+                        ft.Text(f"Progresso da rota: {progress}%", size=12, weight=ft.FontWeight.BOLD),
+                        ft.ProgressBar(value=min(max(progress / 100, 0), 1), bar_height=8),
                         self._route_alternatives_panel(route, allow_selection=not route.get("pode_iniciar", False)),
                         ft.Text(f"Origem: {origin_text}", size=11, color=ft.Colors.GREY_700, selectable=True),
                         ft.Text(f"Destino atual: {current_destination}", size=11, color=ft.Colors.GREY_700, selectable=True),
@@ -626,11 +630,11 @@ class DriverViews:
                         ], spacing=24),
                         ft.Text(next_stop_address, size=11, color=ft.Colors.GREY_600, selectable=True),
                         ft.Divider(height=16),
-                        route_map,
                         *([ft.Divider(height=10)] if action_buttons else []),
-                        *([ft.Column(action_buttons, spacing=12)] if action_buttons else []),
-                    ], spacing=12),
-                    padding=20,
+                        *([ft.Column(action_buttons, spacing=8, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)] if action_buttons else []),
+                        route_map,
+                    ], spacing=12, horizontal_alignment=ft.CrossAxisAlignment.STRETCH),
+                    padding=14,
                     border_radius=14,
                     bgcolor=ft.Colors.WHITE,
                     shadow=ft.BoxShadow(blur_radius=12, color=ft.Colors.BLACK12),
@@ -1112,18 +1116,24 @@ class DriverViews:
         self.page.update()
 
     def _render_driver_map_native(self, route, stops, next_stop=None):
+        def map_point(latitude, longitude):
+            try:
+                lat, lng = float(latitude), float(longitude)
+            except (TypeError, ValueError):
+                return None
+            if -90 <= lat <= 90 and -180 <= lng <= 180:
+                return fmap.MapLatitudeLongitude(lat, lng)
+            return None
+
         origin = route.get("origem") or {}
-        origin_point = None
-        if origin.get("latitude") is not None and origin.get("longitude") is not None:
-            origin_point = fmap.MapLatitudeLongitude(
-                float(origin["latitude"]), float(origin["longitude"])
-            )
+        origin_point = map_point(origin.get("latitude"), origin.get("longitude"))
 
         route_points = [
-            fmap.MapLatitudeLongitude(lat, lng)
+            point
             for lat, lng in MapView._decode_polyline(
                 route.get("route_geometry") or route.get("routeGeometry") or ""
             )
+            if (point := map_point(lat, lng)) is not None
         ]
         marker_points = [
             (origin_point, "🏢", "Origem", self._format_driver_address(origin), "origin")
@@ -1132,11 +1142,9 @@ class DriverViews:
         next_delivery_id = self._map_current_delivery_id(next_stop)
         for stop in stops:
             address = stop.get("address") or stop.get("destino") or {}
-            if address.get("latitude") is None or address.get("longitude") is None:
+            coordinates = map_point(address.get("latitude"), address.get("longitude"))
+            if coordinates is None:
                 continue
-            coordinates = fmap.MapLatitudeLongitude(
-                float(address["latitude"]), float(address["longitude"])
-            )
             delivery_id = stop.get("delivery", {}).get("id")
             is_current = delivery_id == next_delivery_id
             customer = stop.get("cliente") or {}
@@ -1152,7 +1160,10 @@ class DriverViews:
         all_points = [(point.latitude, point.longitude) for point in route_points]
         all_points.extend((point.latitude, point.longitude) for point, *_ in marker_points)
         if not all_points:
-            all_points = [(-27.816, -50.325)]
+            return ft.Container(
+                ft.Text("Mapa indisponível: esta rota não tem coordenadas válidas nem traçado para exibir."),
+                padding=16, border_radius=12, bgcolor=ft.Colors.BLUE_GREY_50,
+            )
         center_lat = sum(point[0] for point in all_points) / len(all_points)
         center_lng = sum(point[1] for point in all_points) / len(all_points)
         latitude_span = max(max(point[0] for point in all_points) - min(point[0] for point in all_points), 0.001)
@@ -1177,7 +1188,8 @@ class DriverViews:
                 )
             )
 
-        layers = maptiler_base_layers()
+        tile_notice = tile_status_notice()
+        layers = maptiler_base_layers(tile_notice)
         if len(route_points) >= 2:
             layers.append(
                 fmap.PolylineLayer(
@@ -1190,14 +1202,13 @@ class DriverViews:
             )
         layers.append(fmap.MarkerLayer(markers=markers))
 
-        return fmap.Map(
+        native_map = fmap.Map(
             layers=layers,
             initial_center=fmap.MapLatitudeLongitude(center_lat, center_lng),
             initial_zoom=zoom,
-            width=920,
             height=280,
-            expand=True,
         )
+        return ft.Column([tile_notice, native_map], horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
 
     @staticmethod
     def _driver_loading_action_labels(route):
@@ -1259,7 +1270,7 @@ class DriverViews:
 
             dlg.content = ft.Column(
                 content_list,
-                scroll=ft.ScrollMode.AUTO,
+                tight=True,
             )
 
             def confirm_and_close(_):
@@ -1276,7 +1287,7 @@ class DriverViews:
             else:
                 dlg.actions = [
                     ft.TextButton("Cancelar", on_click=lambda _: self.close_dialog(dlg)),
-                    ft.FilledButton("Confirmar carga", on_click=confirm_and_close),
+                    ft.FilledButton("Confirmar carga", on_click=confirm_and_close, height=48),
                 ]
             self.open_dialog(dlg)
         except Exception:

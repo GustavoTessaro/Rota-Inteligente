@@ -206,6 +206,25 @@ class Rota(TimestampMixin, Base):
     )
 
     @property
+    def plano_oficial(self) -> "Rota | RotaAlternativa":
+        # Restrict the selected plan to alternatives belonging to this route.
+        if self.alternativa_escolhida_id is None:
+            return self
+        return next((item for item in self.alternativas if item.id == self.alternativa_escolhida_id), self)
+
+    @property
+    def distancia_do_plano(self) -> Decimal:
+        return self.plano_oficial.distancia_prevista
+
+    @property
+    def duracao_do_plano(self) -> Decimal:
+        return self.plano_oficial.duracao_prevista
+
+    @property
+    def geometria_do_plano(self) -> str | None:
+        return self.plano_oficial.route_geometry
+
+    @property
     def alternativas_equivalentes(self) -> bool:
         if len(self.alternativas) < 2:
             return False

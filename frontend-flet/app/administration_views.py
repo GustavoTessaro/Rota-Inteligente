@@ -70,7 +70,7 @@ class AdministrationViews:
                     ft.FilledButton("Novo cliente", icon=ft.Icons.ADD,
                                     on_click=lambda _: self.client_dialog()),
                 ]),
-                ft.Container(ft.Row([
+                self.filter_bar(
                     search_field,
                     ft.IconButton(ft.Icons.SEARCH, tooltip="Buscar", on_click=lambda _: self.clients_view(search_field.value, 0)),
                     ft.IconButton(ft.Icons.CLEAR, tooltip="Limpar", on_click=lambda _: self.clients_view()),
@@ -80,8 +80,8 @@ class AdministrationViews:
                         can_previous=offset > 0,
                         can_next=len(clients) == page_size,
                     ),
-                ]), padding=20),
-                ft.Container(ft.Column(rows or [ft.Text("Nenhum cliente encontrado.")]), padding=10),
+                ),
+                self.listing_panel(rows, "Nenhum cliente encontrado."),
             ]
             self.page.update()
         except ApiError as exc:
@@ -134,7 +134,7 @@ class AdministrationViews:
                     ft.FilledButton("Nova organização", icon=ft.Icons.ADD,
                                     on_click=lambda _: self.organization_dialog()),
                 ]),
-                ft.Container(ft.Row([
+                self.filter_bar(
                     search_field,
                     ft.IconButton(ft.Icons.SEARCH, tooltip="Buscar", on_click=lambda _: self.organizations_view(search_field.value, 0)),
                     ft.IconButton(ft.Icons.CLEAR, tooltip="Limpar", on_click=lambda _: self.organizations_view()),
@@ -144,8 +144,8 @@ class AdministrationViews:
                         can_previous=offset > 0,
                         can_next=len(organizations) == page_size,
                     ),
-                ]), padding=20),
-                ft.Container(ft.Column(rows or [ft.Text("Nenhuma organização encontrada.")]), padding=10),
+                ),
+                self.listing_panel(rows, "Nenhuma organização encontrada."),
             ]
             self.page.update()
         except ApiError as exc:
@@ -985,7 +985,7 @@ class AdministrationViews:
                     ft.FilledButton("Novo produto", icon=ft.Icons.ADD,
                                     on_click=lambda _: self.product_dialog()),
                 ]),
-                ft.Container(ft.Row([
+                self.filter_bar(
                     search_field,
                     ft.IconButton(ft.Icons.SEARCH, tooltip="Buscar", on_click=lambda _: self.products_view(search_field.value, 0)),
                     ft.IconButton(ft.Icons.CLEAR, tooltip="Limpar", on_click=lambda _: self.products_view()),
@@ -995,8 +995,8 @@ class AdministrationViews:
                         can_previous=offset > 0,
                         can_next=len(products) == page_size and not search.strip(),
                     ),
-                ]), padding=20),
-                ft.Container(ft.Column(rows or [ft.Text("Nenhum produto encontrado.")]), padding=10),
+                ),
+                self.listing_panel(rows, "Nenhum produto encontrado."),
             ]
             self.page.update()
         except ApiError as exc:
@@ -1142,7 +1142,7 @@ class AdministrationViews:
                     ft.FilledButton("Novo usuário", icon=ft.Icons.ADD,
                                     on_click=lambda _: self.user_dialog()),
                 ]),
-                ft.Container(ft.Row([
+                self.filter_bar(
                     search_field,
                     ft.IconButton(ft.Icons.SEARCH, tooltip="Buscar", on_click=lambda _: self.users_view(search_field.value, 0)),
                     ft.IconButton(ft.Icons.CLEAR, tooltip="Limpar", on_click=lambda _: self.users_view()),
@@ -1152,8 +1152,8 @@ class AdministrationViews:
                         can_previous=offset > 0,
                         can_next=len(users) == page_size and not search.strip(),
                     ),
-                ]), padding=20),
-                ft.Container(ft.Column(rows or [ft.Text("Nenhum usuário encontrado.")]), padding=10),
+                ),
+                self.listing_panel(rows, "Nenhum usuário encontrado."),
             ]
             self.page.update()
         except ApiError as exc:

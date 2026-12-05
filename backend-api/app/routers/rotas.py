@@ -366,7 +366,7 @@ def get_driver_daily_summary(db: Session = Depends(get_db), user: Usuario = Depe
     pending_count = len(set(pending_delivery_ids))
 
     distance_today = sum(
-        float(route.distancia_real if route.distancia_real and route.distancia_real > 0 else route.distancia_prevista or 0)
+        float(route.distancia_real if route.distancia_real and route.distancia_real > 0 else route.distancia_do_plano or 0)
         for route in completed_routes_today
     )
     duration_minutes = 0
@@ -375,8 +375,8 @@ def get_driver_daily_summary(db: Session = Depends(get_db), user: Usuario = Depe
             duration_minutes += round(float(route.duracao_real) * 60)
         elif route.data_inicio and route.data_conclusao and route.data_conclusao >= route.data_inicio:
             duration_minutes += round((route.data_conclusao - route.data_inicio).total_seconds() / 60)
-        elif route.duracao_prevista and route.duracao_prevista > 0:
-            duration_minutes += round(float(route.duracao_prevista) * 60)
+        elif route.duracao_do_plano and route.duracao_do_plano > 0:
+            duration_minutes += round(float(route.duracao_do_plano) * 60)
 
     vehicle = current_route.veiculo if current_route and current_route.veiculo else None
     if vehicle is None:

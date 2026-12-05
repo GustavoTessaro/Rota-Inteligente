@@ -20,17 +20,19 @@ class ApiClient:
             response = self.client.request(method, path, headers=headers, **kwargs)
         except httpx.RequestError as exc:
             if method == "POST" and "/posicoes" in path:
-                print(f"[TRACKING_HTTP] HTTP_REQUEST_FAILED status=sem resposta body={exc!r}")
-            print(f"API ERROR -> {method} {path}")
-            print(f"STATUS -> {'sem resposta'}")
-            print(f"BODY -> {exc}")
-            raise ApiError("Não foi possível conectar à API.") from exc
+                print("[TRACKING_HTTP] HTTP_REQUEST_FAILED status=sem resposta")
+            if isinstance(exc, httpx.TimeoutException):
+                message = "O servidor demorou para responder. Ele pode estar iniciando."
+                if method.upper() not in {"GET", "HEAD"} and path != "/auth/login":
+                    message += " Confira o estado da operação antes de tentar novamente."
+            else:
+                message = "Não foi possível conectar ao servidor. Confira a conexão e tente novamente."
+            raise ApiError(message) from exc
         if response.status_code >= 400:
             if method == "POST" and "/posicoes" in path:
-                print(f"[TRACKING_HTTP] HTTP_REQUEST_FAILED status={response.status_code} body={response.text}")
-            print(f"API ERROR -> {method} {path}")
-            print(f"STATUS -> {response.status_code}")
-            print(f"BODY -> {response.text}")
+                print(f"[TRACKING_HTTP] HTTP_REQUEST_FAILED status={response.status_code}")
+            if response.status_code >= 500:
+                raise ApiError("O servidor está temporariamente indisponível. Aguarde um momento.")
             try:
                 detail = response.json().get("detail", "Erro ao processar solicitação")
             except ValueError:

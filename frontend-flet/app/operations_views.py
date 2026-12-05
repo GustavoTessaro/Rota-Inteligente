@@ -60,7 +60,7 @@ class OperationsViews:
                 labels.append(f"{position}. {cliente_nome or f'Parada {position}'}")
             details = [
                 ft.Text(criterion, weight=ft.FontWeight.BOLD),
-                ft.Text(f"{duration:.0f} min · {distance:.2f} km"),
+                ft.Text(f"Previsão: {duration:.0f} min · {distance:.2f} km"),
                 ft.Text(f"Sequência: {' → '.join(labels) if labels else '-'}", size=12),
             ]
             if alternative.get("recomendada"):
@@ -77,9 +77,15 @@ class OperationsViews:
                     "Escolher esta alternativa",
                     on_click=lambda _, alternative_id=alternative.get("id"): self._select_route_alternative(route, alternative_id),
                 ))
-            cards.append(ft.Container(ft.Column(details, spacing=6), padding=12, border=ft.border.all(1, ft.Colors.GREY_300)))
+            cards.append(ft.Container(
+                ft.Column(details, spacing=8, horizontal_alignment=ft.CrossAxisAlignment.STRETCH),
+                padding=14,
+                border_radius=12,
+                bgcolor=ft.Colors.INDIGO_50 if alternative.get("selecionada") else ft.Colors.WHITE,
+                border=ft.border.all(1, ft.Colors.INDIGO_200 if alternative.get("selecionada") else ft.Colors.GREY_300),
+            ))
         controls.extend(cards)
-        return ft.Column(controls, spacing=8)
+        return ft.Column(controls, spacing=8, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
 
     def _recommend_route_alternative(self, route, criterion):
         try:
@@ -160,7 +166,7 @@ class OperationsViews:
                     leading=ft.Icon(ft.Icons.LOCAL_SHIPPING, color=STATUS_COLORS.get(status)),
                     title=ft.Text(f'Entrega #{item["id"]} · Pedido #{item["pedido_id"]}'),
                     subtitle=ft.Text(
-                        f'{status.replace("_", " ")} · Previsão: {item["previsao_entrega"] or "não informada"}'
+                        f'{self.status_label(status)} · Previsão: {self._format_iso_datetime(item.get("previsao_entrega"))}'
                     ),
                     trailing=ft.Row(actions, tight=True),
                 ))
@@ -176,7 +182,7 @@ class OperationsViews:
                         can_next=len(deliveries) == page_size and self.user["perfil"] != "MOTORISTA",
                     ),
                 ]),
-                ft.Container(ft.Row([
+                self.filter_bar(
                     status_dropdown,
                     ft.IconButton(
                         ft.Icons.SEARCH,
@@ -184,8 +190,8 @@ class OperationsViews:
                         on_click=lambda _: self.deliveries_view(0, status_dropdown.value or ""),
                     ),
                     ft.IconButton(ft.Icons.CLEAR, tooltip="Limpar", on_click=lambda _: self.deliveries_view()),
-                ]), padding=20),
-                ft.Container(ft.Column(rows or [ft.Text("Nenhuma entrega encontrada.")]), padding=10),
+                ),
+                self.listing_panel(rows, "Nenhuma entrega encontrada."),
             ]
             self.page.update()
         except ApiError as exc:
@@ -270,7 +276,7 @@ class OperationsViews:
                         can_next=len(routes) == page_size,
                     ),
                 ]),
-                ft.Container(ft.Row([
+                self.filter_bar(
                     status_dropdown,
                     ft.IconButton(
                         ft.Icons.SEARCH,
@@ -279,8 +285,8 @@ class OperationsViews:
                     ),
                     ft.IconButton(ft.Icons.CLEAR, tooltip="Limpar", on_click=lambda _: self.routes_view()),
                     ft.FilledButton("Mostrar todos", on_click=lambda _: self._clear_route_selection(), visible=bool(self.selected_marker_id or self.selected_route_id)),
-                ]), padding=20),
-                ft.Container(ft.Column(rows or [ft.Text("Nenhuma rota encontrada.")]), padding=10),
+                ),
+                self.listing_panel(rows, "Nenhuma rota encontrada."),
             ]
             self.page.update()
         except ApiError as exc:
@@ -362,17 +368,27 @@ class OperationsViews:
                 address = next((item for item in addresses if item["id"] == order.get("endereco_entrega_id")), None)
                 if address:
                     address_label = f"{address.get('logradouro', '')}, {address.get('numero', '')} - {address.get('bairro', '')}, {address.get('cidade', '')}"
-            priority_label = ""
             priority = order.get("prioridade") or order.get("priority")
-            if priority:
-                priority_label = f" · Prioridade: {priority}"
-            status_label = f" · Status: {order.get('status') or '-'}"
             order_checkboxes.append(
-                ft.Checkbox(
-                    label=f"Pedido #{order['id']} — {order.get('numero_pedido') or '-'} — {cliente_nome} — {address_label}{status_label}{priority_label}",
-                    value=(order['id'] in selected_order_ids),
-                    active_color=ft.Colors.BLUE_900,
-                    on_change=lambda e, order_id=order["id"]: self._toggle_delivery_order(order_id, e.control.value),
+                ft.Container(
+                    ft.Column([
+                        ft.Checkbox(
+                            label=f"Pedido #{order['id']} · {order.get('numero_pedido') or '-'}",
+                            value=(order['id'] in selected_order_ids),
+                            active_color=ft.Colors.BLUE_900,
+                            on_change=lambda e, order_id=order["id"]: self._toggle_delivery_order(order_id, e.control.value),
+                        ),
+                        ft.Text(cliente_nome, weight=ft.FontWeight.W_600),
+                        ft.Text(address_label, color=ft.Colors.GREY_800),
+                        ft.Text(
+                            " · ".join(filter(None, (
+                                self.status_label(order.get("status")),
+                                f"Prioridade: {self.status_label(priority)}" if priority else None,
+                            ))), size=12, color=ft.Colors.GREY_700,
+                        ),
+                    ], spacing=4, horizontal_alignment=ft.CrossAxisAlignment.STRETCH),
+                    padding=ft.padding.only(left=8, right=8, bottom=8),
+                    border=ft.border.only(bottom=ft.BorderSide(1, ft.Colors.BLUE_GREY_100)),
                 )
             )
 
@@ -389,7 +405,7 @@ class OperationsViews:
         driver_dropdown = ft.Dropdown(label="Motorista", options=driver_options, value=None)
         vehicle_dropdown = ft.Dropdown(label="Veículo", options=vehicle_options, value=None)
 
-        def generate(_):
+        def generate_route():
             pedido_ids = self.delivery_management_selection.get("pedido_ids") or []
             if not pedido_ids:
                 self.notify("Selecione ao menos um pedido para gerar a rota.", True)
@@ -437,13 +453,37 @@ class OperationsViews:
                 "veiculo_id": int(vehicle_dropdown.value) if vehicle_dropdown.value else None,
                 "status": "OTIMIZANDO",
             }
+            self.generated_route = self.api.request("POST", "/rotas/gerar", json=payload)
             try:
-                generated = self.api.request("POST", "/rotas/gerar", json=payload)
-                self.generated_route = self.api.request("GET", f"/rotas/{generated['id']}")
+                self.generated_route = self.api.request("GET", f"/rotas/{self.generated_route['id']}")
+            except ApiError:
+                self.notify("Rota criada. Os detalhes atualizados estarão na lista de rotas quando a API responder.")
+            else:
                 self.notify("Rota gerada com sucesso.")
-                self.delivery_management_view()
+            self.delivery_management_view()
+
+        def generate(_):
+            if generate_button.disabled:
+                return
+            generate_button.disabled = True
+            generate_progress.visible = True
+            self.page.update()
+            try:
+                generate_route()
             except ApiError as exc:
                 self.notify(str(exc), True)
+            finally:
+                generate_button.disabled = False
+                generate_progress.visible = False
+                self.page.update()
+
+        generate_button = ft.FilledButton(
+            "Gerar rota", icon=ft.Icons.ROUTE, on_click=generate, disabled=not bool(selected_order_ids),
+        )
+        generate_progress = ft.Column([
+            ft.ProgressBar(),
+            ft.Text("Gerando rota. A primeira consulta ao servidor pode levar alguns segundos.", size=12),
+        ], spacing=6, visible=False)
 
         route_details = []
         if self.generated_route:
@@ -493,50 +533,51 @@ class OperationsViews:
             ft.Text(f"Organização: {detected_org.get('nome') if detected_org else 'Nenhuma organização detectada.'}"),
             ft.Text(f"Origem: {origin_summary}"),
             ft.Text(f"Pedidos: {len(selected_orders)}"),
-            ft.Divider(),
-            ft.Text("Use este formulário para gerar rotas otimizadas via POST /rotas/gerar."),
         ], spacing=8, tight=True)
 
         self.content.controls = [
-            self.header_bar("Gestão de Entregas", "Crie rotas otimizadas a partir dos pedidos disponíveis"),
+            self.header_bar("Gestão de Entregas", "Planeje rotas a partir dos pedidos disponíveis"),
             ft.Container(
-                ft.Row([
+                ft.ResponsiveRow([
                     ft.Column([
                         ft.Text("Pedidos disponíveis", weight=ft.FontWeight.BOLD, size=18),
                         ft.Container(
-                            ft.Row(
-                                [
-                                    ft.Column(
-                                        order_checkboxes or [ft.Text("Nenhum pedido disponível.")],
-                                        spacing=6,
-                                        scroll=ft.ScrollMode.AUTO,
-                                    )
-                                ],
+                            ft.Column(
+                                order_checkboxes or [ft.Text("Nenhum pedido disponível.")],
+                                spacing=6,
                                 scroll=ft.ScrollMode.AUTO,
+                                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
                             ),
                             padding=12,
                             border_radius=14,
                             bgcolor=ft.Colors.WHITE,
                             shadow=ft.BoxShadow(blur_radius=12, color=ft.Colors.BLACK12),
                             height=420,
-                            width=520,
                         ),
                         ft.Row([
                             ft.FilledButton("Selecionar todos", on_click=lambda _: self._select_all_orders(available_orders)),
-                            ft.FilledButton("Limpar seleção", on_click=lambda _: self._clear_selected_orders()),
-                        ], spacing=12),
+                            ft.OutlinedButton("Limpar seleção", on_click=lambda _: self._clear_selected_orders()),
+                        ], spacing=8, wrap=True),
                         ft.Divider(),
                         ft.Text("Atribuição opcional", weight=ft.FontWeight.BOLD, size=18),
-                        ft.Row([driver_dropdown, vehicle_dropdown], spacing=12),
+                        ft.ResponsiveRow([
+                            ft.Column([driver_dropdown], col={"xs": 12, "sm": 6},
+                                      horizontal_alignment=ft.CrossAxisAlignment.STRETCH),
+                            ft.Column([vehicle_dropdown], col={"xs": 12, "sm": 6},
+                                      horizontal_alignment=ft.CrossAxisAlignment.STRETCH),
+                        ], run_spacing=8),
                         ft.Divider(),
-                        ft.FilledButton("Gerar Rota Otimizada", icon=ft.Icons.ROUTE, on_click=generate, disabled=not bool(selected_order_ids)),
+                        generate_button,
+                        generate_progress,
                         ft.Text(
                             "Selecione ao menos um pedido para habilitar a geração de rota." if not selected_order_ids else "",
                             color=ft.Colors.ORANGE_700,
                         ),
-                    ], spacing=12),
-                    ft.Container(summary_panel, width=420),
-                ], expand=True, spacing=20),
+                    ], spacing=12, col={"xs": 12, "md": 7},
+                       horizontal_alignment=ft.CrossAxisAlignment.STRETCH),
+                    ft.Container(summary_panel, col={"xs": 12, "md": 5}, padding=16,
+                                 border_radius=14, bgcolor=ft.Colors.INDIGO_50),
+                ], spacing=20, run_spacing=16, vertical_alignment=ft.CrossAxisAlignment.START),
                 padding=20,
             ),
             ft.Container(
@@ -650,12 +691,12 @@ class OperationsViews:
                         can_next=len(vehicles) == page_size,
                     ),
                 ]),
-                ft.Container(ft.Row([
+                self.filter_bar(
                     search_field,
                     ft.IconButton(ft.Icons.SEARCH, tooltip="Buscar", on_click=lambda _: self.vehicles_view(search_field.value, 0)),
                     ft.IconButton(ft.Icons.CLEAR, tooltip="Limpar", on_click=lambda _: self.vehicles_view()),
-                ]), padding=20),
-                ft.Container(ft.Column(rows or [ft.Text("Nenhum veículo encontrado.")]), padding=10),
+                ),
+                self.listing_panel(rows, "Nenhum veículo encontrado."),
             ]
             self.page.update()
         except ApiError as exc:
@@ -1144,12 +1185,12 @@ class OperationsViews:
             return
 
     def reports_view(self, start="", end="", status=""):
-        start_field = ft.TextField(label="Início", value=start, hint_text="YYYY-MM-DDTHH:MM:SS")
-        end_field = ft.TextField(label="Fim", value=end, hint_text="YYYY-MM-DDTHH:MM:SS")
+        start_field = ft.TextField(label="Início", value=start, hint_text="DD/MM/AAAA HH:MM")
+        end_field = ft.TextField(label="Fim", value=end, hint_text="DD/MM/AAAA HH:MM")
         status_field = ft.Dropdown(
             label="Status",
             value=status or None,
-            options=[self.option(value) for value in [
+            options=[self.option(value, self.status_label(value)) for value in [
                 "AGUARDANDO_COLETA", "COLETADA", "EM_ROTA",
                 "ENTREGUE", "NAO_ENTREGUE", "CANCELADA",
             ]],
@@ -1158,18 +1199,16 @@ class OperationsViews:
         def load_report():
             self.clear_errors(start_field, end_field)
             params = []
-            if start_field.value.strip():
+            for name, field in (("inicio", start_field), ("fim", end_field)):
+                value = field.value.strip()
+                if not value:
+                    continue
                 try:
-                    datetime.fromisoformat(start_field.value.strip())
-                    params.append(f"inicio={start_field.value.strip()}")
+                    date_format = "%d/%m/%Y %H:%M" if " " in value else "%d/%m/%Y"
+                    parsed = datetime.strptime(value, date_format) if "/" in value else datetime.fromisoformat(value)
+                    params.append(f"{name}={quote(parsed.isoformat(), safe='')}")
                 except ValueError:
-                    self.set_error(start_field, "Use o formato YYYY-MM-DDTHH:MM:SS.")
-            if end_field.value.strip():
-                try:
-                    datetime.fromisoformat(end_field.value.strip())
-                    params.append(f"fim={end_field.value.strip()}")
-                except ValueError:
-                    self.set_error(end_field, "Use o formato YYYY-MM-DDTHH:MM:SS.")
+                    self.set_error(field, "Use o formato DD/MM/AAAA HH:MM.")
             if start_field.error or end_field.error:
                 self.page.update()
                 messages = []
@@ -1213,7 +1252,7 @@ class OperationsViews:
                 return f"{minutes} min"
 
             def build_status_bar(item):
-                label = str(item.get("status", "")).replace("_", " ").title()
+                label = self.status_label(item.get("status"))
                 quantity = int(item.get("quantidade", 0) or 0)
                 width = 440 if max_status > 0 else 50
                 bar_width = int((quantity / max_status) * width) if max_status > 0 else 0
@@ -1335,7 +1374,7 @@ class OperationsViews:
                     status_distribution = item.get("distribuicao_por_status") or []
                     status_rows = [
                         ft.Row([
-                            ft.Text(str(entry.get("status", "")).replace("_", " ").title(), size=11),
+                            ft.Text(self.status_label(entry.get("status")), size=11),
                             ft.Text(str(entry.get("quantidade", 0)), size=11, weight=ft.FontWeight.BOLD),
                         ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN)
                         for entry in status_distribution
@@ -1353,25 +1392,27 @@ class OperationsViews:
                         ], spacing=6)
                     )
             else:
-                organization_chart.controls.append(ft.Text("Nenhuma organização encontrada.", size=11))
+                message = ("Os pedidos das entregas exibidas não estão vinculados a uma organização."
+                           if report["total"] else "Nenhuma entrega encontrada para os filtros.")
+                organization_chart.controls.append(ft.Text(message, size=12))
 
             rows = [
                 ft.ListTile(
                     leading=ft.Icon(ft.Icons.LOCAL_SHIPPING, color=STATUS_COLORS.get(item["status"])),
                     title=ft.Text(f'Entrega #{item["id"]} · Pedido #{item["pedido_id"]}'),
                     subtitle=ft.Text(
-                        f'{item["status"]} · Previsto: {item["previsao_entrega"] or "não informado"}'
+                        f'{self.status_label(item["status"])} · Previsto: {self._format_iso_datetime(item.get("previsao_entrega"))}'
                     ),
                 )
                 for item in report["entregas"]
             ]
             self.content.controls = [
-                ft.Container(self.heading("Relatórios", f'{report["total"]} entrega(s)'), padding=20),
-                ft.Container(ft.Row([
-                    start_field,
-                    end_field,
-                    status_field,
-                    ft.IconButton(
+                self.header_bar("Relatórios", f'{report["total"]} entrega(s)'),
+                ft.Container(ft.ResponsiveRow([
+                    ft.Column([start_field], col={"xs": 12, "md": 3}, horizontal_alignment=ft.CrossAxisAlignment.STRETCH),
+                    ft.Column([end_field], col={"xs": 12, "md": 3}, horizontal_alignment=ft.CrossAxisAlignment.STRETCH),
+                    ft.Column([status_field], col={"xs": 12, "md": 4}, horizontal_alignment=ft.CrossAxisAlignment.STRETCH),
+                    ft.Row([ft.IconButton(
                         ft.Icons.SEARCH,
                         tooltip="Filtrar",
                         on_click=lambda _: self.reports_view(
@@ -1379,51 +1420,29 @@ class OperationsViews:
                         ),
                     ),
                     ft.IconButton(ft.Icons.CLEAR, tooltip="Limpar", on_click=lambda _: self.reports_view()),
-                ]), padding=20),
+                    ], col={"xs": 12, "md": 2}),
+                ], run_spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER), padding=16),
                 ft.Container(ft.Row(cards, wrap=True, spacing=12), padding=ft.Padding(0, 0, 0, 20)),
-                ft.Row([
+                ft.ResponsiveRow([
                     ft.Container(
                         ft.Column(rows or [ft.Text("Nenhuma entrega encontrada.")]),
                         padding=10,
-                        expand=True,
-                        width=float("inf"),
+                        col={"xs": 12, "md": 7},
                         border_radius=14,
                         bgcolor=ft.Colors.WHITE,
                         shadow=ft.BoxShadow(blur_radius=12, color=ft.Colors.BLACK12),
                     ),
                     ft.Column([
                         ft.Container(
-                            ft.Column([
-                                status_chart,
-                            ], spacing=10),
+                            chart,
                             padding=20,
-                            width=520,
                             border_radius=14,
                             bgcolor=ft.Colors.WHITE,
                             shadow=ft.BoxShadow(blur_radius=12, color=ft.Colors.BLACK12),
-                        ),
-                        ft.Container(
-                            ft.Column([
-                                driver_chart,
-                            ], spacing=10),
-                            padding=20,
-                            width=520,
-                            border_radius=14,
-                            bgcolor=ft.Colors.WHITE,
-                            shadow=ft.BoxShadow(blur_radius=12, color=ft.Colors.BLACK12),
-                        ),
-                        ft.Container(
-                            ft.Column([
-                                organization_chart,
-                            ], spacing=10),
-                            padding=20,
-                            width=520,
-                            border_radius=14,
-                            bgcolor=ft.Colors.WHITE,
-                            shadow=ft.BoxShadow(blur_radius=12, color=ft.Colors.BLACK12),
-                        ),
-                    ], spacing=16, width=540),
-                ], spacing=20, vertical_alignment=ft.CrossAxisAlignment.START),
+                        ) for chart in (status_chart, driver_chart, organization_chart)
+                    ], spacing=16, col={"xs": 12, "md": 5},
+                       horizontal_alignment=ft.CrossAxisAlignment.STRETCH),
+                ], spacing=20, run_spacing=16, vertical_alignment=ft.CrossAxisAlignment.START),
             ]
             self.page.update()
         except ApiError as exc:
@@ -1495,7 +1514,7 @@ class OperationsViews:
                     ft.FilledButton("Novo pedido", icon=ft.Icons.ADD,
                                     on_click=lambda _: self.order_dialog()),
                 ]),
-                ft.Container(ft.Row([
+                self.filter_bar(
                     search_field,
                     status_dropdown,
                     ft.IconButton(
@@ -1510,8 +1529,8 @@ class OperationsViews:
                         can_previous=offset > 0,
                         can_next=len(orders) == page_size,
                     ),
-                ]), padding=20),
-                ft.Container(ft.Column(rows or [ft.Text("Nenhum pedido encontrado.")]), padding=10),
+                ),
+                self.listing_panel(rows, "Nenhum pedido encontrado."),
             ]
             self.page.update()
         except ApiError as exc:

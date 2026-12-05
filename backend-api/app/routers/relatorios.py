@@ -1,8 +1,8 @@
 #routers/relatorios.py
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import func, select, true
+from sqlalchemy import Date, cast, func, select, true
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -42,9 +42,10 @@ def dashboard(db: Session = Depends(get_db), user: Usuario = Depends(current_use
     routes_in_execution = db.scalar(select(func.count()).select_from(Rota).where(*route_filters)) or 0
     vehicles_available = db.scalar(select(func.count()).select_from(Veiculo).where(*vehicle_filters)) or 0
     active_drivers = db.scalar(select(func.count()).select_from(Usuario).where(*driver_filters)) or 0
+    day_start = datetime.combine(now.date(), time.min)
     total_deliveries_today = db.scalar(
         select(func.count()).select_from(Entrega).join(Pedido, Pedido.id == Entrega.pedido_id)
-        .where(func.date(Entrega.criado_em) == now.date(), *delivery_scope)
+        .where(Entrega.criado_em >= day_start, Entrega.criado_em < day_start + timedelta(days=1), *delivery_scope)
     ) or 0
     deliveries_by_status = [
         {"status": status, "quantidade": counts.get(status, 0)}
@@ -73,12 +74,17 @@ def dashboard(db: Session = Depends(get_db), user: Usuario = Depends(current_use
         ).all()
     ]
     last_week = now.date() - timedelta(days=6)
+    # SQLite's CAST AS DATE yields a number, while SQL Server has no DATE() function.
+    delivery_day = (
+        cast(Entrega.criado_em, Date)
+        if db.get_bind().dialect.name == "mssql" else func.date(Entrega.criado_em)
+    )
     evolution_rows = {str(date_key): count for date_key, count in db.execute(
-        select(func.date(Entrega.criado_em), func.count())
+        select(delivery_day, func.count())
         .join(Pedido, Pedido.id == Entrega.pedido_id)
         .where(Entrega.criado_em >= last_week, *delivery_scope)
-        .group_by(func.date(Entrega.criado_em))
-        .order_by(func.date(Entrega.criado_em))
+        .group_by(delivery_day)
+        .order_by(delivery_day)
     ).all()}
     evolucao_diaria_entregas = [
         {"data": (last_week + timedelta(days=i)), "quantidade": evolution_rows.get(str(last_week + timedelta(days=i)), 0)}

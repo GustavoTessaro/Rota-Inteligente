@@ -6,13 +6,37 @@ import flet_map as fmap
 from .config import MAPTILER_API_KEY
 
 
-def maptiler_base_layers():
+class MapTilesNotConfigured(RuntimeError):
+    pass
+
+
+def tile_status_notice(*, configured=None):
+    if configured is None:
+        configured = bool(MAPTILER_API_KEY)
+    return ft.Text(
+        "Fundo do mapa indisponível. Confira a conexão e a configuração do mapa.",
+        size=12,
+        color=ft.Colors.BLUE_GREY_800,
+        visible=not configured,
+    )
+
+
+def maptiler_base_layers(notice):
+    if not MAPTILER_API_KEY:
+        return []
+
+    def show_tile_error(_):
+        if not notice.visible:
+            notice.visible = True
+            notice.update()
+
     return [
         fmap.TileLayer(
             url_template=(
                 "https://api.maptiler.com/maps/streets-v4/"
                 "{z}/{x}/{y}.png?key=" + MAPTILER_API_KEY
-            )
+            ),
+            on_image_error=show_tile_error,
         ),
         fmap.SimpleAttribution(text="© MapTiler © OpenStreetMap contributors"),
     ]
@@ -31,12 +55,13 @@ class MapView:
         self.polyline = None
         self._control = None
         self._marker_layer = None
+        self.tile_notice = tile_status_notice()
 
     def build(self):
         if not MAPTILER_API_KEY:
-            raise RuntimeError("MAPTILER_API_KEY não configurada para renderizar o mapa")
+            raise MapTilesNotConfigured("MAPTILER_API_KEY não configurada para renderizar o mapa")
         self._marker_layer = fmap.MarkerLayer(markers=self._build_markers())
-        layers = [*maptiler_base_layers(), self._marker_layer]
+        layers = [*maptiler_base_layers(self.tile_notice), self._marker_layer]
         self._control = fmap.Map(
             layers=layers,
             initial_center=fmap.MapLatitudeLongitude(*self._center()),
