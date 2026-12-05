@@ -48,3 +48,40 @@ def test_google_route_service_returns_provider_route_metadata(monkeypatch):
     assert result["duration_seconds"] == 720
     assert result["encoded_polyline"] == "test-polyline"
     assert result["optimized"] is True
+    assert result["procedencia"] == "GOOGLE"
+    assert result["metricas_estimadas"] is False
+
+
+def test_routes_api_failure_discards_partial_google_result(monkeypatch):
+    from app.services import google_maps_service as maps
+
+    service = GoogleRouteOptimizationService()
+    service.endpoint = None
+    monkeypatch.setattr(maps.settings, "use_google_route_optimization", True)
+    monkeypatch.setattr(maps, "GoogleRouteOptimizationService", lambda: service)
+    monkeypatch.setattr(service, "_optimize_tours_order", lambda *_: [1, 0])
+
+    def fail_routes(*_):
+        raise httpx.ConnectError("fixture")
+
+    monkeypatch.setattr(service, "_compute_routes_response", fail_routes)
+    point = {"lat": -23.55, "lng": -46.63}
+    stops = [{"lat": -23.56, "lng": -46.64}, {"lat": -23.57, "lng": -46.65}]
+    result = maps.GoogleMapsService().optimize_route(point, point, stops)
+    assert result["optimized_order"] == [0, 1]
+    assert result["procedencia"] == "FALLBACK"
+    assert result["metricas_estimadas"] is True
+
+
+def test_custom_endpoint_does_not_establish_google_provenance(monkeypatch):
+    service = GoogleRouteOptimizationService(endpoint="https://example.invalid/route")
+    monkeypatch.setattr(service, "_get_access_token", lambda: None)
+    monkeypatch.setattr(httpx, "post", lambda url, **_: httpx.Response(
+        200, request=httpx.Request("POST", url),
+        json={"optimized_order": [0], "procedencia": "GOOGLE", "metricas_estimadas": False},
+    ))
+
+    result = service.optimize_route(None, None, [{"lat": 0, "lng": 0}])
+    assert result["optimized_order"] == [0]
+    assert "procedencia" not in result
+    assert "metricas_estimadas" not in result

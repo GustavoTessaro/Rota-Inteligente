@@ -1,5 +1,7 @@
 from unittest.mock import patch
+import json
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.database import SessionLocal
@@ -22,6 +24,59 @@ def test_generation_creates_one_route_with_two_alternatives(client, admin_header
     assert len(route["alternativas"]) == 2
     assert {item["criterio"] for item in route["alternativas"]} == {"MAIS_RAPIDA", "MAIS_CURTA"}
     assert all(item["rota_id"] == route["id"] for item in route["alternativas"])
+
+
+@pytest.mark.parametrize("source,estimated", [("GOOGLE", False), ("FALLBACK", True), (None, None)])
+def test_provenance_survives_selection_and_reload(client, admin_headers, source, estimated):
+    order = _fresh_order(client, admin_headers)
+    organization = client.get("/api/organizacoes", headers=admin_headers).json()[0]
+    users = client.get("/api/usuarios?limit=100&offset=0", headers=admin_headers).json()
+    driver = next(item for item in users if item["perfil"] == "MOTORISTA"
+                  and item["organizacao_id"] == organization["id"])
+
+    def calculate(*args, objective, **kwargs):
+        return {
+            "optimized_order": [0],
+            "distance_meters": 3000 if objective == "MAIS_CURTA" else 5000,
+            "duration_seconds": 1200,
+            "procedencia": source if objective == "MAIS_CURTA" else None,
+            "metricas_estimadas": estimated if objective == "MAIS_CURTA" else None,
+        }
+
+    with patch("app.services.route_optimization.GoogleMapsService.optimize_route", side_effect=calculate):
+        generated = client.post("/api/rotas/gerar", headers=admin_headers, json={
+            "nome": "Rota de procedencia", "pedido_ids": [order["id"]],
+            "organizacao_id": organization["id"], "motorista_id": driver["id"],
+        })
+    assert generated.status_code == 201, generated.text
+    route = generated.json()
+    assert route["procedencia"] is None
+    alternatives = {a["criterio"]: a for a in route["alternativas"]}
+    short, fast = alternatives["MAIS_CURTA"], alternatives["MAIS_RAPIDA"]
+    assert (short["procedencia"], short["metricas_estimadas"]) == (source, estimated)
+    assert (fast["procedencia"], fast["metricas_estimadas"]) == (None, None)
+
+    driver_headers = _login(client, driver["email"])
+    path = f"/api/rotas/{route['id']}"
+    for _ in range(2):
+        selected = client.post(f"{path}/selecionar-alternativa", headers=driver_headers,
+                               json={"alternativa_id": short["id"]})
+        assert selected.status_code == 200, selected.text
+        assert (selected.json()["procedencia"], selected.json()["metricas_estimadas"]) == (source, estimated)
+    changed = client.post(f"{path}/selecionar-alternativa", headers=driver_headers,
+                          json={"alternativa_id": fast["id"]})
+    assert changed.status_code == 422
+
+    with SessionLocal() as db:
+        stored = db.get(RotaAlternativa, short["id"])
+        assert json.loads(stored.sequencia_json) == short["sequencia"]
+        assert (stored.procedencia, stored.metricas_estimadas) == (source, estimated)
+    for endpoint, headers in [(path, admin_headers), ("/api/rotas/motorista/atual", driver_headers)]:
+        reloaded = client.get(endpoint, headers=headers)
+        assert reloaded.status_code == 200, reloaded.text
+        data = reloaded.json()
+        assert data["id"] == route["id"] and data["alternativa_escolhida_id"] == short["id"]
+        assert (data["procedencia"], data["metricas_estimadas"]) == (source, estimated)
 
 
 def test_admin_can_recommend_and_driver_can_select_idempotently(client, admin_headers):

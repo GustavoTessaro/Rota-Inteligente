@@ -258,8 +258,9 @@ class GoogleRouteOptimizationService:
                 response = httpx.post(self.endpoint, json=body, headers=headers, timeout=20)
                 response.raise_for_status()
                 result = response.json()
-                result.setdefault("provider", "GOOGLE_ROUTE_OPTIMIZATION")
-                result.setdefault("optimized", True)
+                # A custom endpoint does not establish which optimizer actually ran.
+                result.pop("procedencia", None)
+                result.pop("metricas_estimadas", None)
                 return result
             except Exception:
                 pass
@@ -282,13 +283,17 @@ class GoogleRouteOptimizationService:
         route = raw.get("routes", [{}])[0] if raw.get("routes") else {}
         poly = route.get("polyline") or {}
         polyline = poly.get("encodedPolyline") or poly.get("points") if isinstance(poly, dict) else None
+        distance = route.get("distanceMeters")
+        duration = self._parse_duration_seconds(route.get("duration"))
         return {
             "optimized_order": order,
             "ordered_waypoints": ordered_points,
-            "distance_meters": route.get("distanceMeters"),
-            "duration_seconds": self._parse_duration_seconds(route.get("duration")),
+            "distance_meters": distance,
+            "duration_seconds": duration,
             "encoded_polyline": polyline,
             "raw": raw,
             "provider": "GOOGLE_ROUTE_OPTIMIZATION",
             "optimized": True,
+            "procedencia": "GOOGLE",
+            "metricas_estimadas": False if distance is not None or duration is not None else None,
         }

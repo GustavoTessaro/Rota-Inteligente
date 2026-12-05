@@ -119,13 +119,11 @@ class GoogleMapsService:
 
         # If configured, delegate to GoogleRouteOptimizationService for real optimization
         if settings.use_google_route_optimization:
-            print("ROUTE_PROVIDER = GOOGLE")
             try:
                 rosvc = GoogleRouteOptimizationService()
                 return rosvc.optimize_route(origin, destination, waypoints or [], vehicle_constraints, time_windows, vehicle_count=vehicle_count, objective=objective)
             except Exception:
-                # fallback to stub if any error occurs
-                print("ROUTE_PROVIDER = FALLBACK")
+                # The local calculation replaces the failed Google result in full.
                 pass
 
         # Minimal deterministic fallback when no Google optimizer is configured.
@@ -171,6 +169,8 @@ class GoogleMapsService:
             "encoded_polyline": _encode_polyline(points) or None,
             "provider": "FALLBACK",
             "optimized": False,
+            "procedencia": "FALLBACK",
+            "metricas_estimadas": True,
             "fallback_reason": "Google Route Optimization indisponível ou não configurado",
         }
 

@@ -93,3 +93,21 @@ def test_driver_alternatives_panel_preserves_sequence_order_and_uses_fallback_la
     assert "#10" not in texts
     assert "#11" not in texts
     assert "Rota selecionada" in texts
+    assert "Procedência não registrada" in texts
+
+
+def test_panel_keeps_equal_metrics_with_distinct_provenance_visible():
+    app = DeliveryApp.__new__(DeliveryApp)
+    route = {
+        "alternativas_equivalentes": True,
+        "alternativas": [
+            {"id": 1, "procedencia": "GOOGLE", "criterio": "MAIS_RAPIDA"},
+            {"id": 2, "procedencia": "FALLBACK", "criterio": "MAIS_CURTA",
+             "selecionada": True, "fallback_reason": "internal error"},
+        ],
+    }
+    texts = _texts(app._route_alternatives_panel(route))
+    assert "Otimizada pelo Google" in texts
+    assert "Roteirização alternativa · distância e duração estimadas" in texts
+    assert "Rota selecionada" in texts
+    assert not any("internal error" in text for text in texts)

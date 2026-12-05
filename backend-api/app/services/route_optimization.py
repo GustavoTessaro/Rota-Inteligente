@@ -140,6 +140,8 @@ def persist_route_optimization(db: Session, rota: Rota, objective: str = "MAIS_C
         "provider": optimization.get("provider"),
         "optimized": optimization.get("optimized", False),
         "fallback_reason": optimization.get("fallback_reason"),
+        "procedencia": optimization.get("procedencia"),
+        "metricas_estimadas": optimization.get("metricas_estimadas"),
     }
 
 
@@ -153,6 +155,8 @@ def _alternative_payload(db: Session, rota: Rota, objective: CriterioAlternativa
         "duracao_prevista": Decimal(str((result.get("duration_seconds") or 0) / 3600)),
         "route_geometry": result.get("encoded_polyline"),
         "sequencia_json": json.dumps(sequence),
+        "procedencia": result["procedencia"],
+        "metricas_estimadas": result["metricas_estimadas"],
     }
 
 
@@ -178,6 +182,8 @@ def serialize_alternatives(rota: Rota) -> list[dict[str, Any]]:
             "duracao_prevista": float(alternative.duracao_prevista or 0),
             "route_geometry": alternative.route_geometry,
             "sequencia": json.loads(alternative.sequencia_json),
+            "procedencia": alternative.procedencia,
+            "metricas_estimadas": alternative.metricas_estimadas,
             "recomendada": alternative.id == rota.alternativa_recomendada_id,
             "selecionada": alternative.id == rota.alternativa_escolhida_id,
             "equivalente": equivalent,

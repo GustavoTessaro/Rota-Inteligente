@@ -175,6 +175,8 @@ def serialize_route_for_driver(db: Session, rota: Rota) -> dict[str, Any]:
             "alternativa_escolhida_id": rota.alternativa_escolhida_id,
             "alternativa_escolhida_por": rota.alternativa_escolhida_por,
             "alternativa_escolhida_em": rota.alternativa_escolhida_em.isoformat() if rota.alternativa_escolhida_em else None,
+            "procedencia": rota.procedencia,
+            "metricas_estimadas": rota.metricas_estimadas,
             "alternativas": serialize_alternatives(rota),
             "alternativas_equivalentes": alternatives_are_equivalent(rota.alternativas),
             "pode_iniciar": rota.alternativa_escolhida_id is not None,

@@ -352,3 +352,5 @@ def test_fallback_is_explicit_and_does_not_claim_optimization(monkeypatch):
     assert result["optimized_order"] == [0, 1, 2, 3, 4]
     assert result["provider"] == "FALLBACK"
     assert result["optimized"] is False
+    assert result["procedencia"] == "FALLBACK"
+    assert result["metricas_estimadas"] is True

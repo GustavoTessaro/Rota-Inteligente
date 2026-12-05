@@ -32,13 +32,32 @@ class OperationsViews:
         self.delivery_management_selection["pedido_ids"] = selected
         self.delivery_management_view()
 
+    @staticmethod
+    def _route_provenance_label(result):
+        source = result.get("procedencia")
+        if source == "GOOGLE":
+            label = "Otimizada pelo Google"
+        elif source == "FALLBACK":
+            return "Roteirização alternativa · distância e duração estimadas"
+        else:
+            label = "Procedência não registrada"
+        if result.get("metricas_estimadas") is True:
+            label += " · métricas estimadas"
+        return label
+
     def _route_alternatives_panel(self, route, allow_recommendation=False, allow_selection=False):
         alternatives = route.get("alternativas") or []
         if not alternatives:
-            return ft.Text("Nenhuma alternativa de rota disponível.", color=ft.Colors.GREY_700)
+            return ft.Column([
+                ft.Text("Nenhuma alternativa de rota disponível.", color=ft.Colors.GREY_700),
+                ft.Text(self._route_provenance_label(route), size=12, color=ft.Colors.GREY_700),
+            ], spacing=4)
 
         controls = [ft.Text("Alternativas de rota", weight=ft.FontWeight.BOLD, size=16)]
-        if route.get("alternativas_equivalentes"):
+        equivalent = route.get("alternativas_equivalentes") and len({
+            (alternative.get("procedencia"), alternative.get("metricas_estimadas")) for alternative in alternatives
+        }) == 1
+        if equivalent:
             controls.append(ft.Text("As opções mais rápida e mais curta resultaram equivalentes.", color=ft.Colors.GREY_700))
 
         route_entries_by_id = {
@@ -47,7 +66,9 @@ class OperationsViews:
             if entry.get("id") is not None
         }
         cards = []
-        for alternative in alternatives[:1] if route.get("alternativas_equivalentes") else alternatives:
+        selected = next((alternative for alternative in alternatives if alternative.get("selecionada")), None)
+        display = [selected or alternatives[0]] if equivalent else alternatives
+        for alternative in display:
             criterion = alternative.get("criterio", "").replace("MAIS_", "Mais ").title()
             duration = float(alternative.get("duracao_prevista") or 0) * 60
             distance = float(alternative.get("distancia_prevista") or 0)
@@ -61,6 +82,7 @@ class OperationsViews:
             details = [
                 ft.Text(criterion, weight=ft.FontWeight.BOLD),
                 ft.Text(f"Previsão: {duration:.0f} min · {distance:.2f} km"),
+                ft.Text(self._route_provenance_label(alternative), size=12, color=ft.Colors.GREY_700),
                 ft.Text(f"Sequência: {' → '.join(labels) if labels else '-'}", size=12),
             ]
             if alternative.get("recomendada"):

@@ -1,6 +1,6 @@
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 import re
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, EmailStr, Field, field_validator
@@ -273,6 +273,8 @@ class RotaAlternativaOut(ORMModel):
     duracao_prevista: float
     route_geometry: str | None
     sequencia: list[int]
+    procedencia: Literal["GOOGLE", "FALLBACK"] | None = None
+    metricas_estimadas: bool | None = None
     recomendada: bool = False
     selecionada: bool = False
     equivalente: bool = False
@@ -427,6 +429,8 @@ class RotaOptimizationOut(BaseModel):
     encoded_polyline: str | None = None
     google_route_id: str | None = None
     google_optimization_request_id: str | None = None
+    procedencia: Literal["GOOGLE", "FALLBACK"] | None = None
+    metricas_estimadas: bool | None = None
 
 
 class RotaOut(ORMModel):
@@ -465,6 +469,8 @@ class RotaOut(ORMModel):
     alternativa_escolhida_id: int | None = None
     alternativa_escolhida_por: int | None = None
     alternativa_escolhida_em: datetime | None = None
+    procedencia: Literal["GOOGLE", "FALLBACK"] | None = None
+    metricas_estimadas: bool | None = None
     alternativas: list[RotaAlternativaOut] | None = None
     entregas: list[RotaEntregaOut] | None = None
     historico: list[RotaHistoricoOut] | None = None

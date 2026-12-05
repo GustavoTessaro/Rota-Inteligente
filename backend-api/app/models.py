@@ -225,6 +225,16 @@ class Rota(TimestampMixin, Base):
         return self.plano_oficial.route_geometry
 
     @property
+    def procedencia(self) -> str | None:
+        plano = self.plano_oficial
+        return plano.procedencia if plano is not self else None
+
+    @property
+    def metricas_estimadas(self) -> bool | None:
+        plano = self.plano_oficial
+        return plano.metricas_estimadas if plano is not self else None
+
+    @property
     def alternativas_equivalentes(self) -> bool:
         if len(self.alternativas) < 2:
             return False
@@ -252,6 +262,8 @@ class RotaAlternativa(TimestampMixin, Base):
     duracao_prevista: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     route_geometry: Mapped[str | None] = mapped_column(Text)
     sequencia_json: Mapped[str] = mapped_column(Text, nullable=False)
+    procedencia: Mapped[str | None] = mapped_column(String(32))
+    metricas_estimadas: Mapped[bool | None] = mapped_column(Boolean)
     rota: Mapped[Rota] = relationship("Rota", back_populates="alternativas", foreign_keys=[rota_id])
 
     @property
