@@ -23,14 +23,14 @@ class OperationsViews:
     def _generated_route_name():
         return f"Rota gerada {datetime.now().strftime('%d/%m/%Y %H:%M')}"
 
-    def _toggle_delivery_order(self, order_id, checked):
+    def _toggle_delivery_order(self, order_id, checked, refresh=None):
         selected = self.delivery_management_selection.get("pedido_ids", [])
         if checked and order_id not in selected:
             selected.append(order_id)
         elif not checked and order_id in selected:
             selected = [item for item in selected if item != order_id]
         self.delivery_management_selection["pedido_ids"] = selected
-        self.delivery_management_view()
+        (refresh or self.delivery_management_view)()
 
     @staticmethod
     def _route_provenance_label(result):
@@ -321,6 +321,8 @@ class OperationsViews:
         ]
 
     def _load_client_lookup(self, orders):
+        if not orders:
+            return {}, {}
         clients = self.api.request("GET", "/clientes")
         clients_by_id = {client["id"]: client for client in clients}
         addresses_by_client = {}
@@ -370,13 +372,38 @@ class OperationsViews:
             return
 
         available_orders = [item for item in orders if item.get("status") not in {"CANCELADO", "FINALIZADO"}]
-        selected_order_ids = self.delivery_management_selection.get("pedido_ids", [])
 
         clients_by_id, addresses_by_client = {}, {}
         try:
             clients_by_id, addresses_by_client = self._load_client_lookup(available_orders)
         except Exception:
             pass
+
+        self._render_delivery_management(
+            available_orders, organizations, vehicles, users, clients_by_id, addresses_by_client, {},
+        )
+
+    def _render_delivery_management(
+        self, orders, organizations, vehicles, users, clients_by_id, addresses_by_client, pickup_addresses,
+        *, driver_value=None, vehicle_value=None,
+    ):
+        available_orders = orders
+        selected_order_ids = self.delivery_management_selection.get("pedido_ids", [])
+
+        def refresh_selection():
+            self._render_delivery_management(
+                orders, organizations, vehicles, users, clients_by_id, addresses_by_client, pickup_addresses,
+                driver_value=driver_dropdown.value, vehicle_value=vehicle_dropdown.value,
+            )
+
+        def principal_address_for(organization):
+            org_id = organization["id"]
+            if org_id not in pickup_addresses:
+                addresses = self.api.request("GET", f"/organizacoes/{org_id}/enderecos")
+                pickup_addresses[org_id] = next(
+                    (item for item in addresses if item["id"] == organization.get("endereco_id")), None,
+                )
+            return pickup_addresses[org_id]
 
         order_checkboxes = []
         for order in available_orders:
@@ -398,7 +425,9 @@ class OperationsViews:
                             label=f"Pedido #{order['id']} · {order.get('numero_pedido') or '-'}",
                             value=(order['id'] in selected_order_ids),
                             active_color=ft.Colors.BLUE_900,
-                            on_change=lambda e, order_id=order["id"]: self._toggle_delivery_order(order_id, e.control.value),
+                            on_change=lambda e, order_id=order["id"]: self._toggle_delivery_order(
+                                order_id, e.control.value, refresh_selection,
+                            ),
                         ),
                         ft.Text(cliente_nome, weight=ft.FontWeight.W_600),
                         ft.Text(address_label, color=ft.Colors.GREY_800),
@@ -424,8 +453,8 @@ class OperationsViews:
 
         driver_options = [self.option(str(item["id"]), item["nome"]) for item in users if item.get("perfil") == "MOTORISTA" and item.get("ativo")]
         vehicle_options = [self.option(str(item["id"]), f"{item.get('placa')} · {item.get('modelo')}") for item in vehicles if item.get("ativo")]
-        driver_dropdown = ft.Dropdown(label="Motorista", options=driver_options, value=None)
-        vehicle_dropdown = ft.Dropdown(label="Veículo", options=vehicle_options, value=None)
+        driver_dropdown = ft.Dropdown(label="Motorista", options=driver_options, value=driver_value)
+        vehicle_dropdown = ft.Dropdown(label="Veículo", options=vehicle_options, value=vehicle_value)
 
         def generate_route():
             pedido_ids = self.delivery_management_selection.get("pedido_ids") or []
@@ -460,8 +489,9 @@ class OperationsViews:
             if organization.get("endereco_id") is None:
                 self.notify("A organização selecionada não possui um endereço principal geocodificado.", True)
                 return
-            principal_endpoint = self.api.request("GET", f"/organizacoes/{org_id}/enderecos")
-            principal_address = next((item for item in principal_endpoint if item["id"] == organization["endereco_id"]), None)
+            # Recheck the collection point before submitting a write.
+            pickup_addresses.pop(org_id, None)
+            principal_address = principal_address_for(organization)
             if principal_address is None or principal_address.get("latitude") is None or principal_address.get("longitude") is None:
                 self.notify("A organização selecionada não possui um endereço principal geocodificado.", True)
                 return
@@ -536,8 +566,7 @@ class OperationsViews:
         origin_summary = "-"
         if detected_org is not None:
             try:
-                org_addresses = self.api.request("GET", f"/organizacoes/{detected_org['id']}/enderecos")
-                principal_address = next((item for item in org_addresses if item["id"] == detected_org.get("endereco_id")), None)
+                principal_address = principal_address_for(detected_org)
                 if principal_address:
                     origin_summary = (
                         f"{principal_address.get('logradouro', '')}, {principal_address.get('numero', '')} - "
@@ -577,8 +606,12 @@ class OperationsViews:
                             height=420,
                         ),
                         ft.Row([
-                            ft.FilledButton("Selecionar todos", on_click=lambda _: self._select_all_orders(available_orders)),
-                            ft.OutlinedButton("Limpar seleção", on_click=lambda _: self._clear_selected_orders()),
+                            ft.FilledButton("Selecionar todos", on_click=lambda _: self._select_all_orders(
+                                available_orders, refresh_selection,
+                            )),
+                            ft.OutlinedButton("Limpar seleção", on_click=lambda _: self._clear_selected_orders(
+                                refresh_selection,
+                            )),
                         ], spacing=8, wrap=True),
                         ft.Divider(),
                         ft.Text("Atribuição opcional", weight=ft.FontWeight.BOLD, size=18),
@@ -612,13 +645,13 @@ class OperationsViews:
         ]
         self.page.update()
 
-    def _select_all_orders(self, available_orders):
+    def _select_all_orders(self, available_orders, refresh=None):
         self.delivery_management_selection["pedido_ids"] = [order["id"] for order in available_orders]
-        self.delivery_management_view()
+        (refresh or self.delivery_management_view)()
 
-    def _clear_selected_orders(self):
+    def _clear_selected_orders(self, refresh=None):
         self.delivery_management_selection["pedido_ids"] = []
-        self.delivery_management_view()
+        (refresh or self.delivery_management_view)()
 
     def route_details_dialog(self, route):
         progress = int(route.get("progresso_percentual") or 0)

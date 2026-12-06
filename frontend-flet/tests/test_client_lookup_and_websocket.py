@@ -54,6 +54,13 @@ def test_delivery_management_lookup_fetches_clients_once_and_addresses_once_per_
     assert api.calls == [("GET", "/clientes"), ("GET", "/clientes/8/enderecos")]
 
 
+def test_empty_enriched_driver_route_performs_no_fallback_requests():
+    app = DeliveryApp.__new__(DeliveryApp)
+    app.api = FakeApi({})
+    assert app._driver_route_snapshot({"id": 9, "entregas": [], "proxima_entrega": None}) == []
+    assert app.api.calls == []
+
+
 def test_websocket_disconnect_signals_listener_without_direct_close():
     app = DeliveryApp.__new__(DeliveryApp)
     close_calls = []

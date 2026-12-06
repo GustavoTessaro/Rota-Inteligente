@@ -69,3 +69,84 @@ def test_dashboard_refresh_controller_recovers_from_callback_errors():
     controller.stop()
 
     assert calls["value"] >= 2
+
+
+def test_stopping_poll_does_not_wait_for_pending_request():
+    from threading import Event
+
+    entered, release, finished = Event(), Event(), Event()
+
+    def callback():
+        entered.set()
+        release.wait(2)
+        finished.set()
+
+    controller = DashboardRefreshController(callback=callback)
+    controller.start()
+    try:
+        assert entered.wait(2)
+        start = time.perf_counter()
+        controller.stop()
+        assert time.perf_counter() - start < 0.2
+        assert not finished.is_set()
+    finally:
+        controller.stop()
+        release.set()
+        assert finished.wait(2)
+
+
+def test_dashboard_opens_with_only_one_request_before_poll_interval():
+    from unittest.mock import MagicMock
+    from app.application import DeliveryApp
+
+    app = DeliveryApp(MagicMock())
+    app.user = {"perfil": "ADMIN"}
+    app.api = MagicMock()
+    app.api.request.return_value = {"entregas_hoje": 3}
+    try:
+        app._open_dashboard()
+        app.api.request.assert_called_once_with("GET", "/relatorios/dashboard")
+        assert app.dashboard_data["entregas_hoje"] == 3
+    finally:
+        app._set_dashboard_navigation(False)
+
+
+def test_inflight_dashboard_poll_cannot_update_a_different_view_or_session():
+    from threading import Event, Thread
+    from unittest.mock import MagicMock
+    from app.application import DeliveryApp
+
+    for logout in (False, True):
+        entered, release = Event(), Event()
+        app = DeliveryApp(MagicMock())
+        app.user = {"perfil": "ADMIN"}
+        app.dashboard_data = {"entregas_hoje": 1}
+        app.dashboard_initialized = True
+        context = app._set_dashboard_navigation(True)
+        app._update_dashboard_controls = MagicMock()
+
+        def request(*_):
+            entered.set()
+            assert release.wait(2)
+            return {"entregas_hoje": 2}
+
+        app.api = MagicMock()
+        app.api.request.side_effect = request
+        worker = Thread(target=app._refresh_dashboard, args=(context,))
+        worker.start()
+        try:
+            assert entered.wait(2)
+            if logout:
+                app.logout()
+                assert app.api.token is None
+                app.user = {"perfil": "GESTOR", "id": 7}
+                app._set_dashboard_navigation(True)
+                assert app.dashboard_data == {}
+            else:
+                app._set_dashboard_navigation(False)
+        finally:
+            release.set()
+            worker.join(2)
+        assert not worker.is_alive()
+        app._update_dashboard_controls.assert_not_called()
+        assert app.dashboard_data == ({} if logout else {"entregas_hoje": 1})

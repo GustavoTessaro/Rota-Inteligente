@@ -15,19 +15,34 @@ TERMINAL_DELIVERY_STATUSES = {"ENTREGUE", "NAO_ENTREGUE", "CANCELADA"}
 class DriverViews:
     """Driver dashboard, loading and route execution."""
 
-    def driver_dashboard_view(self):
+    def driver_dashboard_view(self, context=None):
         """
         Dashboard exclusivo para motoristas.
         Exibe saudação, veículo, indicadores e próxima missão.
 
         Suporta estado vazio quando motorista não tem rota atribuída (404).
         """
+        with self._dashboard_lock:
+            context = self._dashboard_context if context is None else context
+            if context is not self._dashboard_context:
+                return
         try:
             daily_summary = self.api.request("GET", "/rotas/motorista/resumo-diario")
             current_route = None
             if daily_summary.get("rota_atual"):
+                with self._dashboard_lock:
+                    if context is not self._dashboard_context:
+                        return
                 current_route = self.api.request("GET", "/rotas/motorista/atual")
+        except ApiError as exc:
+            with self._dashboard_lock:
+                if context is self._dashboard_context:
+                    self.notify(str(exc), True)
+            return
 
+        with self._dashboard_lock:
+            if context is not self._dashboard_context:
+                return
             greeting_card = self._build_driver_greeting()
             vehicle_card = self._build_driver_vehicle_card(current_route, daily_summary)
             indicator_cards = self._build_driver_indicators(current_route, daily_summary)
@@ -42,9 +57,6 @@ class DriverViews:
                 mission_card,
             ]
             self.page.update()
-        except ApiError as exc:
-            # Erro real (não 404)
-            self.notify(str(exc), True)
 
     def _get_greeting_time(self) -> tuple:
         """
@@ -234,6 +246,7 @@ class DriverViews:
                 self.notify("Nenhuma rota ativa para iniciar.", True)
                 return
             try:
+                self._set_dashboard_navigation(False)
                 self.driver_route_view(current_route.get("id"))
             except Exception as exc:
                 self.notify("Não foi possível abrir a rota ativa.", True)
@@ -887,7 +900,9 @@ class DriverViews:
 
     def _driver_route_snapshot(self, route):
         payload_snapshot = self._driver_route_payload_snapshot(route)
-        if payload_snapshot:
+        if payload_snapshot or (
+            isinstance(route.get("entregas"), list) and "proxima_entrega" in route
+        ):
             return payload_snapshot
 
         snapshot = []

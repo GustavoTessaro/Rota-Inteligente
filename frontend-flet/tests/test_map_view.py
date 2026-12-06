@@ -236,7 +236,7 @@ def test_dashboard_refresh_updates_data_without_rebuilding_visible_dashboard():
     from unittest.mock import MagicMock, patch
     from app.application import DeliveryApp
 
-    app = DeliveryApp.__new__(DeliveryApp)
+    app = DeliveryApp(MagicMock())
     app.user = {"perfil": "ADMIN"}
     app.dashboard_active = True
     app.dashboard_screen_visible = True

@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.encoders import jsonable_encoder
 from sqlalchemy import case, select, true
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from ..database import get_db, lock_rows_for_update
 from ..deps import (
@@ -26,6 +26,7 @@ from ..models import (
     Endereco,
     Entrega,
     HistoricoEntrega,
+    Organizacao,
     Pedido,
     Perfil,
     Rota,
@@ -67,6 +68,15 @@ from ..tracking import manager
 
 router = APIRouter(prefix="/rotas")
 
+ROUTE_READ_OPTIONS = (
+    joinedload(Rota.organizacao),
+    joinedload(Rota.veiculo),
+    joinedload(Rota.motorista),
+    selectinload(Rota.alternativas),
+    selectinload(Rota.historico),
+    selectinload(Rota.entregas).joinedload(RotaEntrega.entrega).load_only(Entrega.status),
+)
+
 
 @router.get("", response_model=list[RotaOut])
 def list_routes(
@@ -78,7 +88,7 @@ def list_routes(
     db: Session = Depends(get_db),
     user: Usuario = Depends(current_user),
 ):
-    stmt = select(Rota).order_by(Rota.criado_em.desc())
+    stmt = select(Rota).options(*ROUTE_READ_OPTIONS).order_by(Rota.criado_em.desc())
     if status:
         stmt = stmt.where(Rota.status == status)
     if motorista_id:
@@ -257,6 +267,15 @@ def get_current_driver_route(
 
         stmt = (
             select(Rota)
+            .options(
+                joinedload(Rota.organizacao).joinedload(Organizacao.endereco_rel),
+                joinedload(Rota.origem_endereco),
+                joinedload(Rota.motorista),
+                joinedload(Rota.veiculo),
+                selectinload(Rota.alternativas),
+                selectinload(Rota.entregas).joinedload(RotaEntrega.entrega)
+                .joinedload(Entrega.pedido).joinedload(Pedido.cliente),
+            )
             .where(Rota.motorista_id == user.id, Rota.organizacao_id == user.organizacao_id)
             .where(Rota.status.in_({
                 StatusRota.EM_EXECUCAO,
@@ -283,7 +302,7 @@ def get_current_driver_route(
                 Rota.criado_em.desc(),
             )
         )
-        rota = db.scalar(stmt)
+        rota = db.scalar(stmt.limit(1))
         if rota is None:
             raise HTTPException(404, "Nenhuma rota ativa para este motorista")
         return serialize_route_for_driver(db, rota)
@@ -449,7 +468,7 @@ def get_route_loading_sequence(rota_id: int, db: Session = Depends(get_db), user
 def get_route(rota_id: int, db: Session = Depends(get_db), user: Usuario = Depends(current_user)):
     rota = get_or_404(db, Rota, rota_id)
     ensure_route_access_scope(user, rota)
-    return rota
+    return db.get(Rota, rota_id, options=ROUTE_READ_OPTIONS, populate_existing=True)
 
 
 @router.put("/{rota_id}", response_model=RotaOut)

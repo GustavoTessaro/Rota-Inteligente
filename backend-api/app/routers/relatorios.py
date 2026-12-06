@@ -3,7 +3,7 @@ from datetime import datetime, time, timedelta
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import Date, cast, func, select, true
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, contains_eager
 
 from ..database import get_db
 from ..models import Entrega, Organizacao, Pedido, Perfil, Rota, RotaEntrega, StatusEntrega, StatusRota, StatusVeiculo, Usuario, Veiculo
@@ -149,7 +149,11 @@ def delivery_report(
     user: Usuario = Depends(current_user),
 ):
     organization_id = report_organization_scope(user)
-    stmt = select(Entrega).join(Pedido, Pedido.id == Entrega.pedido_id)
+    stmt = (
+        select(Entrega)
+        .join(Entrega.pedido)
+        .options(contains_eager(Entrega.pedido).load_only(Pedido.organizacao_id))
+    )
     if organization_id is not None:
         stmt = stmt.where(Pedido.organizacao_id == organization_id)
     if inicio:

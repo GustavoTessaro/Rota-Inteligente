@@ -65,6 +65,8 @@ class DeliveryApp(DriverViews, OperationsViews, AdministrationViews):
         self.dashboard_initialized = False
         self.dashboard_screen_visible = False
         self.dashboard_metric_texts = []
+        self._dashboard_lock = threading.Lock()
+        self._dashboard_context = object()
         self.dashboard_refresh_controller = DashboardRefreshController(callback=self._refresh_dashboard, interval=5.0)
         self.content = ft.Column(
             expand=True,
@@ -81,13 +83,22 @@ class DeliveryApp(DriverViews, OperationsViews, AdministrationViews):
         self.page.padding = 0
         self.show_login()
 
-    def _refresh_dashboard(self):
-        if self._remove_stale_vehicle_states():
-            self._refresh_map_markers()
-        if self.user is None or self.user.get("perfil") == "MOTORISTA":
-            return
+    def _refresh_dashboard(self, context=None):
+        with self._dashboard_lock:
+            context = self._dashboard_context if context is None else context
+            if context is not self._dashboard_context or not self.dashboard_active or self.user is None:
+                return
+            if self._remove_stale_vehicle_states():
+                self._refresh_map_markers()
+            if self.user.get("perfil") == "MOTORISTA":
+                return
         try:
             data = self.api.request("GET", "/relatorios/dashboard")
+        except ApiError:
+            return
+        with self._dashboard_lock:
+            if context is not self._dashboard_context:
+                return
             self.dashboard_data = data
             if (
                 self.content.controls
@@ -96,8 +107,6 @@ class DeliveryApp(DriverViews, OperationsViews, AdministrationViews):
                 and getattr(self, "dashboard_initialized", False)
             ):
                 self._update_dashboard_controls(data)
-        except Exception:
-            pass
 
     def _remove_stale_vehicle_states(self, now=None):
         current_time = now or datetime.now(timezone.utc)
@@ -120,10 +129,24 @@ class DeliveryApp(DriverViews, OperationsViews, AdministrationViews):
             self.vehicle_states = active_states
         return removed
 
-    def _start_dashboard_refresh_loop(self):
-        if not getattr(self, "dashboard_active", False):
-            return
-        self.dashboard_refresh_controller.start()
+    def _set_dashboard_navigation(self, active, *, clear_cache=False):
+        with self._dashboard_lock:
+            self.dashboard_refresh_controller.stop()
+            self._dashboard_context = object()
+            self.dashboard_active = self.dashboard_screen_visible = active
+            if clear_cache:
+                self.dashboard_data = {}
+                self.dashboard_initialized = False
+            return self._dashboard_context
+
+    def _open_dashboard(self):
+        context = self._set_dashboard_navigation(True)
+        self.dashboard_view(context)
+        with self._dashboard_lock:
+            if context is self._dashboard_context:
+                self.dashboard_refresh_controller.start(
+                    callback=lambda: self._refresh_dashboard(context), delay_first=True,
+                )
 
     def _set_connection_state(self, state: str):
         self.websocket_state = state
@@ -184,12 +207,14 @@ class DeliveryApp(DriverViews, OperationsViews, AdministrationViews):
         return self.map_control
 
     def _select_route_marker(self, marker):
+        self._set_dashboard_navigation(False)
         self.selected_marker_id = str(marker.get("id"))
         self.selected_route_id = str(marker.get("route_id")) if marker.get("route_id") is not None else None
         self.selected_route_status_filter = ""
         self.routes_view(status_filter="")
 
     def _clear_route_selection(self):
+        self._set_dashboard_navigation(False)
         self.selected_marker_id = None
         self.selected_route_id = None
         self.selected_route_status_filter = ""
@@ -555,19 +580,14 @@ class DeliveryApp(DriverViews, OperationsViews, AdministrationViews):
 
         def navigate(event):
             selected_index = event.control.selected_index
-            self.dashboard_active = selected_index == 0
-            if self.dashboard_active:
-                self._start_dashboard_refresh_loop()
-            else:
-                self.dashboard_refresh_controller.stop()
 
             # Ações diferenciadas por perfil
             if driver:
                 # MOTORISTA: Dashboard, Minhas Rotas, Perfil
-                actions = [self.dashboard_view, self.minhas_rotas_view, self.profile_view]
+                actions = [self._open_dashboard, self.minhas_rotas_view, self.profile_view]
             else:
                 # ADMIN/GESTOR
-                actions = [self.dashboard_view, self.delivery_management_view, self.routes_view]
+                actions = [self._open_dashboard, self.delivery_management_view, self.routes_view]
                 actions += [
                     self.orders_view,
                     self.clients_view,
@@ -582,7 +602,8 @@ class DeliveryApp(DriverViews, OperationsViews, AdministrationViews):
                 ]
             
             if selected_index < len(actions):
-                self.dashboard_screen_visible = selected_index == 0
+                if selected_index != 0:
+                    self._set_dashboard_navigation(False)
                 actions[selected_index]()
             else:
                 self.notify("Tela não disponível na navegação atual.", True)
@@ -643,18 +664,15 @@ class DeliveryApp(DriverViews, OperationsViews, AdministrationViews):
             expand=True,
             vertical_alignment=ft.CrossAxisAlignment.STRETCH,
         ))
-        self.dashboard_active = True
-        self.dashboard_screen_visible = True
-        self._start_dashboard_refresh_loop()
-        self.dashboard_view()
+        self._open_dashboard()
 
     def logout(self):
+        self._set_dashboard_navigation(False, clear_cache=True)
         self._stop_driver_tracking()
         self.api.token = None
         self.user = None
-        self.dashboard_active = False
-        self.dashboard_screen_visible = False
-        self.dashboard_refresh_controller.stop()
+        self.delivery_management_selection["pedido_ids"] = []
+        self.generated_route = None
         self._disconnect_tracking_socket()
         self.page.appbar = None
         self.page.navigation_bar = None
@@ -746,12 +764,30 @@ class DeliveryApp(DriverViews, OperationsViews, AdministrationViews):
             shadow=ft.BoxShadow(blur_radius=12, color=ft.Colors.BLACK12),
         )
 
-    def dashboard_view(self):
-        if self.user["perfil"] == "MOTORISTA":
-            self.driver_dashboard_view()
+    def dashboard_view(self, context=None):
+        with self._dashboard_lock:
+            context = self._dashboard_context if context is None else context
+            if context is not self._dashboard_context or self.user is None:
+                return
+            is_driver = self.user["perfil"] == "MOTORISTA"
+            data = self.dashboard_data
+        if is_driver:
+            self.driver_dashboard_view(context)
             return
+        error = None
         try:
-            data = self.dashboard_data or self.api.request("GET", "/relatorios/dashboard")
+            if not data:
+                data = self.api.request("GET", "/relatorios/dashboard")
+        except ApiError as exc:
+            error = exc
+        with self._dashboard_lock:
+            if context is self._dashboard_context:
+                self._render_dashboard(data, error, context)
+
+    def _render_dashboard(self, data, error, context):
+        try:
+            if error is not None:
+                raise error
             self.dashboard_data = data
             indicator_values = get_dashboard_indicator_values(data)
             cards = []
@@ -890,7 +926,7 @@ class DeliveryApp(DriverViews, OperationsViews, AdministrationViews):
                     ft.Text("Indicadores indisponíveis", weight=ft.FontWeight.BOLD),
                     ft.Text(str(exc)),
                     ft.OutlinedButton("Tentar novamente", icon=ft.Icons.REFRESH,
-                                      on_click=lambda _: self.dashboard_view()),
+                                      on_click=lambda _: self.dashboard_view(context)),
                 ]), padding=16, border_radius=14, bgcolor=ft.Colors.WHITE),
                 self._dashboard_monitor(),
             ]

@@ -4,7 +4,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..models import Cliente, ComprovanteEntrega, Endereco, Entrega, Organizacao, Rota, StatusRota
+from ..models import ComprovanteEntrega, Endereco, Entrega, Rota, RotaEntrega, StatusRota
 from .route_lifecycle import TERMINAL_DELIVERY_STATUSES, ordered_route_stops
 from .route_optimization import alternatives_are_equivalent, serialize_alternatives
 
@@ -13,7 +13,7 @@ def serialize_route_for_driver(db: Session, rota: Rota) -> dict[str, Any]:
     try:
         origem = None
         if rota.origem_endereco_id is not None:
-            origem_endereco = db.get(Endereco, rota.origem_endereco_id)
+            origem_endereco = rota.origem_endereco
             origem = {
                 "endereco_id": rota.origem_endereco_id,
                 "logradouro": origem_endereco.logradouro if origem_endereco else None,
@@ -28,9 +28,9 @@ def serialize_route_for_driver(db: Session, rota: Rota) -> dict[str, Any]:
                 "endereco_formatado": origem_endereco.endereco_formatado if origem_endereco else None,
             }
         elif rota.organizacao_id:
-            org = db.get(Organizacao, rota.organizacao_id)
+            org = rota.organizacao
             if org and org.endereco_id is not None:
-                org_endereco = db.get(Endereco, org.endereco_id)
+                org_endereco = org.endereco_rel
                 origem = {
                     "tipo": "organizacao",
                     "organizacao_id": org.id,
@@ -50,22 +50,29 @@ def serialize_route_for_driver(db: Session, rota: Rota) -> dict[str, Any]:
 
         entregas = []
         ordered_entries = ordered_route_stops(rota)
-        delivery_ids = [entry.entrega_id for entry in ordered_entries]
+        route_deliveries = select(RotaEntrega.entrega_id).where(RotaEntrega.rota_id == rota.id)
         receipts_by_delivery = {
             receipt.entrega_id: receipt
             for receipt in db.scalars(
-                select(ComprovanteEntrega).where(ComprovanteEntrega.entrega_id.in_(delivery_ids))
+                select(ComprovanteEntrega).where(ComprovanteEntrega.entrega_id.in_(route_deliveries))
             ).all()
-        } if delivery_ids else {}
+        } if ordered_entries else {}
+        addresses_by_id = {
+            address.id: address
+            for address in db.scalars(select(Endereco).where(Endereco.id.in_(
+                select(Entrega.endereco_destino_id).where(Entrega.id.in_(route_deliveries))
+            )))
+        } if ordered_entries else {}
+        next_delivery = None
         for entry in ordered_entries:
-            entrega = db.get(Entrega, entry.entrega_id)
+            entrega = entry.entrega
             receipt = receipts_by_delivery.get(entry.entrega_id)
             destino = None
             cliente_payload = None
             if entrega and entrega.pedido_id:
                 pedido = entrega.pedido
                 if pedido and pedido.cliente_id:
-                    cliente = db.get(Cliente, pedido.cliente_id)
+                    cliente = pedido.cliente
                     if cliente:
                         cliente_payload = {
                             "id": cliente.id,
@@ -74,7 +81,7 @@ def serialize_route_for_driver(db: Session, rota: Rota) -> dict[str, Any]:
                             "observacoes": cliente.observacoes,
                         }
             if entrega and entrega.endereco_destino_id:
-                end = db.get(Endereco, entrega.endereco_destino_id)
+                end = addresses_by_id.get(entrega.endereco_destino_id)
                 if end:
                     destino = {
                         "id": end.id,
@@ -111,29 +118,19 @@ def serialize_route_for_driver(db: Session, rota: Rota) -> dict[str, Any]:
             }
             entregas.append(payload)
 
-        next_delivery = None
-        for item in entregas:
-            entrega = db.get(Entrega, item["entrega_id"])
-            if entrega is None or entrega.status in TERMINAL_DELIVERY_STATUSES:
-                continue
-            next_delivery = {
-                "entrega_id": item["entrega_id"],
-                "pedido_id": item["pedido_id"],
-                "ordem_visita": item["ordem_visita"],
-                "sequencia_otimizada": item["sequencia_otimizada"],
-                "status": entrega.status.value,
-                "cliente": item.get("cliente"),
-                "destino": item.get("destino"),
-                "endereco_destino_formatado": item.get("endereco_destino_formatado"),
-            }
-            break
+            if next_delivery is None and entrega is not None and entrega.status not in TERMINAL_DELIVERY_STATUSES:
+                next_delivery = {
+                    key: payload[key] for key in (
+                        "entrega_id", "pedido_id", "ordem_visita", "sequencia_otimizada",
+                        "status", "cliente", "destino", "endereco_destino_formatado",
+                    )
+                }
 
         org_payload = None
         if rota.organizacao:
             org_payload = {"id": rota.organizacao.id, "nome": rota.organizacao.nome}
         elif rota.organizacao_id:
-            org = db.get(Organizacao, rota.organizacao_id)
-            org_payload = {"id": rota.organizacao_id, "nome": org.nome if org else None}
+            org_payload = {"id": rota.organizacao_id, "nome": None}
 
         payload = {
             "id": rota.id,

@@ -136,6 +136,61 @@ def test_select_all_clears_and_consistency():
     assert view_calls[-1] == []
 
 
+def test_selection_reuses_addresses_until_planning_is_reopened():
+    from collections import Counter
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+    from app.application import DeliveryApp
+
+    app = DeliveryApp(MagicMock())
+    responses = {
+        "/pedidos?limit=100&offset=0": [
+            {"id": 1, "cliente_id": 8, "organizacao_id": 2, "endereco_entrega_id": 80},
+            {"id": 2, "cliente_id": 8, "organizacao_id": 2, "endereco_entrega_id": 80},
+        ],
+        "/clientes": [{"id": 8, "nome": "Cliente de teste"}],
+        "/clientes/8/enderecos": [{"id": 80, "logradouro": "Rua A"}],
+        "/organizacoes?limit=100&offset=0": [{"id": 2, "endereco_id": 99, "nome": "Organização de teste"}],
+        "/organizacoes/2/enderecos": [{"id": 99, "logradouro": "Rua B"}],
+    }
+    calls = Counter()
+
+    def request(method, path):
+        assert method == "GET"
+        calls[path] += 1
+        return responses.get(path, [])
+
+    def orders_column():
+        return app.content.controls[1].content.controls[0]
+
+    def check_order(index, checked):
+        checkbox = orders_column().controls[1].content.controls[index].content.controls[0]
+        checkbox.value = checked
+        checkbox.on_change(SimpleNamespace(control=checkbox))
+
+    app.api.request = request
+    app.delivery_management_view()
+    assert sum(calls.values()) == 6
+
+    check_order(0, True)
+    assert calls["/organizacoes/2/enderecos"] == 1
+    check_order(1, True)
+    check_order(0, False)
+    orders_column().controls[2].controls[0].on_click(None)
+    assert app.delivery_management_selection["pedido_ids"] == [1, 2]
+    orders_column().controls[2].controls[1].on_click(None)
+    assert app.delivery_management_selection["pedido_ids"] == []
+    check_order(0, True)
+    assert sum(calls.values()) == 7
+
+    responses["/clientes/8/enderecos"][0] = {"id": 80, "logradouro": "Rua atualizada"}
+    app.delivery_management_view()
+    first_order = orders_column().controls[1].content.controls[0].content.controls
+    assert first_order[0].value is True
+    assert "Rua atualizada" in first_order[2].value
+    assert calls["/clientes/8/enderecos"] == 2
+
+
 if __name__ == "__main__":
     test_delivery_order_toggle_state_update()
     test_select_all_clears_and_consistency()

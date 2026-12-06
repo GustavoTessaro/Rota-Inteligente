@@ -56,6 +56,23 @@ def _summary(**overrides):
     return data
 
 
+def test_late_driver_summary_does_not_fetch_active_route_or_replace_the_view():
+    app = _app(_summary())
+    replacement = ft.Text("Minhas rotas")
+
+    def delayed_summary(method, path):
+        assert (method, path) == ("GET", "/rotas/motorista/resumo-diario")
+        app._set_dashboard_navigation(False)
+        app.content.controls = [replacement]
+        return _summary(rota_atual={"id": 9})
+
+    app.api.request = MagicMock(side_effect=delayed_summary)
+    app.driver_dashboard_view()
+    app.api.request.assert_called_once()
+    assert app.content.controls == [replacement]
+    app.page.update.assert_not_called()
+
+
 def test_dashboard_without_active_route_uses_daily_history_and_no_admin_calls():
     app = _app(_summary())
     app.driver_dashboard_view()

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import threading
-import time
 from typing import Any, Callable
 
 
@@ -27,45 +26,42 @@ class DashboardRefreshController:
     def __init__(self, callback: Callable[[], None], interval: float = 5.0):
         self.callback = callback
         self.interval = interval
-        self._thread: threading.Thread | None = None
-        self._stop_event = threading.Event()
-        self._running = False
+        self._stop_event: threading.Event | None = None
         self._lock = threading.Lock()
         self._callback_lock = threading.Lock()
 
-    def start(self) -> None:
+    def start(self, *, callback: Callable[[], None] | None = None, delay_first: bool = False) -> None:
         with self._lock:
-            if self._running:
+            if self._stop_event is not None:
                 return
-            self._running = True
-            self._stop_event.clear()
-            self._thread = threading.Thread(target=self._run, daemon=True)
-            self._thread.start()
+            stop_event = threading.Event()
+            self._stop_event = stop_event
+            threading.Thread(
+                target=self._run, args=(stop_event, callback or self.callback, delay_first), daemon=True,
+            ).start()
 
     def stop(self) -> None:
         with self._lock:
-            if not self._running:
-                return
-            self._running = False
-            self._stop_event.set()
-            thread = self._thread
-            self._thread = None
-
-        if thread is not None:
-            thread.join(timeout=0.5)
+            if self._stop_event is not None:
+                self._stop_event.set()
+                self._stop_event = None
 
     def refresh_once(self) -> None:
+        self._invoke(self.callback)
+
+    def _invoke(self, callback, stop_event=None) -> None:
         with self._callback_lock:
+            if stop_event is not None and stop_event.is_set():
+                return
             try:
-                self.callback()
+                callback()
             except Exception:
                 pass
 
-    def _run(self) -> None:
-        while not self._stop_event.is_set():
-            try:
-                self.refresh_once()
-            except Exception:
-                pass
-            if self._stop_event.wait(self.interval):
+    def _run(self, stop_event, callback, delay_first) -> None:
+        if delay_first and stop_event.wait(self.interval):
+            return
+        while not stop_event.is_set():
+            self._invoke(callback, stop_event)
+            if stop_event.wait(self.interval):
                 break
