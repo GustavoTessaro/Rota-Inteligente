@@ -1,420 +1,162 @@
+<div align="center">
+
 # 🚚 Rota Inteligente
 
-![Python](https://img.shields.io/badge/Python-3.14-3776AB?logo=python&logoColor=white)
-![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?logo=fastapi&logoColor=white)
-![Flet](https://img.shields.io/badge/Flet-Frontend-02569B)
-![Azure](https://img.shields.io/badge/Azure-App%20Service%20%2B%20SQL-0078D4?logo=microsoftazure&logoColor=white)
-![SQL Server](https://img.shields.io/badge/SQL%20Server-Azure%20SQL-CC2927?logo=microsoftsqlserver&logoColor=white)
-![Status](https://img.shields.io/badge/Status-Em%20desenvolvimento-yellow)
+**Planejamento logístico, otimização de rotas e rastreamento de entregas em tempo real.**
 
-**Rota Inteligente** é uma plataforma para gerenciamento de entregas, veículos, motoristas e rotas, com backend em FastAPI, frontend em Flet, rastreamento por WebSocket, mapas e integração opcional com serviços Google para geocodificação, cálculo e otimização de rotas.
+[![Python](https://img.shields.io/badge/Python-3-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![Flet](https://img.shields.io/badge/Flet-0.27.3-02569B?style=for-the-badge)](https://flet.dev/)
+[![Azure](https://img.shields.io/badge/Microsoft_Azure-Cloud-0078D4?style=for-the-badge)](https://azure.microsoft.com/)
 
-O projeto foi desenvolvido com foco em planejamento logístico e acompanhamento operacional de entregas, separando o fluxo de gestão do fluxo do motorista.
+![Windows](https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square)
+![Android](https://img.shields.io/badge/Android-APK-3DDC84?style=flat-square&logo=android&logoColor=white)
+![Tests](https://img.shields.io/badge/Testes-452_aprovados-2EA44F?style=flat-square)
+![Status](https://img.shields.io/badge/Status-Versão_acadêmica_validada-2EA44F?style=flat-square)
+[![License](https://img.shields.io/badge/Licença-MIT-blue?style=flat-square)](LICENSE)
 
-> **Autores:** Gustavo Tessaro e Nickael Arruda
+**Trabalho de Conclusão de Curso — Ciência da Computação · 2026**
 
----
+[Visão geral](#visão-geral) • [Funcionalidades](#funcionalidades) • [Arquitetura](#arquitetura) • [Demonstração](#demonstração) • [Instalação](#instalação-e-execução) • [Testes](#testes) • [Autores](#autores)
 
-## 📌 Navegação rápida
-
-- [Visão geral](#visão-geral)
-- [Funcionalidades](#funcionalidades)
-- [Perfis de usuário](#perfis-de-usuário)
-- [Fluxo de uma rota](#fluxo-de-uma-rota)
-- [Tecnologias](#tecnologias)
-- [Estrutura do projeto](#estrutura-do-projeto)
-- [Banco de dados](#banco-de-dados)
-- [Configuração local](#configuração-do-ambiente-local)
-- [Execução](#executando-o-backend)
-- [Testes](#testes)
-- [Deploy no Azure](#deploy-no-azure)
-- [Autores](#autores)
+</div>
 
 ---
 
-## 🧭 Visão geral
+## Visão geral
 
-O sistema possui dois componentes principais:
+O **Rota Inteligente** é um sistema de roteirização logística desenvolvido como Trabalho de Conclusão de Curso (TCC), com o objetivo de centralizar o planejamento, a execução e o acompanhamento de entregas.
 
-- **Backend API**
-  - FastAPI
-  - SQLAlchemy
-  - Alembic
-  - JWT
-  - WebSocket
-  - Azure SQL / SQL Server
+A plataforma permite que empresas organizem pedidos, veículos e motoristas, gerem alternativas de rota utilizando os serviços do Google Maps Platform e acompanhem o progresso operacional por meio de atualizações em tempo real.
 
-- **Frontend**
-  - Flet
-  - MapTiler
-  - integração com API REST
-  - tracking em tempo real
-  - preparação para execução desktop e Android
+O sistema separa a gestão administrativa da operação do motorista, utilizando uma API centralizada na nuvem e aplicativos nativos para Windows e Android.
 
-Arquitetura simplificada:
+> **Título do trabalho:** Rota Inteligente: Sistema de Roteirização Logística com Integração à API do Google Maps.
 
-```text
-┌──────────────────────┐
-│    Frontend Flet     │
-│ Desktop / Android    │
-└──────────┬───────────┘
-           │
-           │ HTTP / HTTPS
-           │ WebSocket / WSS
-           ▼
-┌──────────────────────┐
-│   FastAPI Backend    │
-│                      │
-│ Auth / CRUD / Rotas  │
-│ Tracking / Relatórios│
-└──────────┬───────────┘
-           │
-           │ SQLAlchemy
-           ▼
-┌──────────────────────┐
-│ SQL Server / Azure   │
-│ SQL Database         │
-└──────────────────────┘
+| 🖥️ Gestão no Windows | 📱 Operação no Android | ☁️ Backend na nuvem |
+| :--- | :--- | :--- |
+| Cadastros, planejamento, rotas e relatórios | Carregamento, execução, entregas e GPS | API REST, WebSocket, autenticação e persistência |
+
+## Funcionalidades
+
+| Módulo | Recursos |
+| :--- | :--- |
+| 📊 Dashboard | Indicadores operacionais, acompanhamento de entregas, rotas e veículos |
+| 🏢 Organizações | Cadastro, endereços e definição de endereço principal |
+| 👥 Usuários | Controle de acesso, ativação, perfis e associação à organização |
+| 👤 Clientes | Cadastro e gerenciamento de endereços de entrega |
+| 📦 Produtos e pedidos | Catálogo, itens de pedido, prioridade e integração com entregas |
+| 🚚 Veículos | Cadastro, tipo, situação e associação operacional |
+| 📋 Entregas | Status, histórico, ocorrências e comprovantes |
+| 🛣️ Rotas | Geração de alternativas, recomendação, seleção, atribuição e execução |
+| 📍 Rastreamento | Captura de GPS, armazenamento de posições e atualizações via WebSocket |
+| 📈 Relatórios | Consultas e indicadores da operação logística |
+
+### Perfis de acesso
+
+| Perfil | Responsabilidade |
+| :--- | :--- |
+| **ADMIN** | Administração global do sistema, organizações, usuários e operações |
+| **GESTOR** | Gestão operacional dentro da própria organização |
+| **MOTORISTA** | Consulta de rotas atribuídas, confirmação de carga, execução, atualização de entregas e GPS |
+
+O domínio também prevê o perfil `CLIENTE`, sem fluxo operacional completo nesta versão.
+
+## Arquitetura
+
+```mermaid
+flowchart TD
+    W[Windows - Flet] -->|HTTPS / WSS| API[FastAPI - Azure App Service]
+    A[Android - Flet] -->|HTTPS / WSS| API
+    API -->|SQLAlchemy / ODBC| DB[(Azure SQL Database)]
+    API --> GEO[Geocodificação]
+    API --> R[Google Routes API]
+    API --> O[Google Route Optimization API]
+    A --> GPS[GPS do dispositivo]
+    W --> M[MapTiler]
+    A --> M
 ```
 
-Integrações opcionais:
+### Tecnologias
 
-```text
-FastAPI
- ├─ Google Geocoding
- ├─ Google Routes API
- ├─ Google Route Optimization
- └─ Nominatim
+| Camada | Tecnologias |
+| :--- | :--- |
+| Backend | Python, FastAPI, Uvicorn, Pydantic, httpx, requests |
+| Frontend | Flet 0.27.3, flet-map, flet-geolocator, websockets |
+| Banco de dados | SQL Server, Azure SQL Database, SQLAlchemy 2.x, Alembic, pyodbc, ODBC Driver 18 |
+| Segurança | JWT, Argon2, OAuth 2.0, autorização por perfil |
+| Serviços geográficos | Google Routes, Google Route Optimization, Google Geocoding (configurável), Nominatim, MapTiler |
+| Infraestrutura | Azure App Service, Azure SQL Serverless, GitHub Actions, OIDC |
+| Testes | pytest, SQLite temporário e mocks de integrações externas |
 
-Frontend
- └─ MapTiler
+## Otimização de rotas
+
+```mermaid
+flowchart TD
+    P[Pedidos e entregas] --> C[Criação da rota]
+    C --> G[Geração de alternativas]
+    G --> R[Mais rápida]
+    G --> S[Mais curta]
+    R --> E[Recomendação e seleção]
+    S --> E
+    E --> V[Motorista e veículo atribuídos]
+    V --> L[Confirmação da carga]
+    L --> X[Execução e rastreamento]
+    X --> F[Conclusão e histórico]
 ```
 
----
+*Fluxo conceitual: a atribuição e a seleção obedecem às regras operacionais da API.*
 
-## ✨ Funcionalidades
+### Integrações geográficas
 
-O sistema possui suporte para:
+| Serviço | Responsabilidade | Situação na homologação |
+| :--- | :--- | :--- |
+| Google Route Optimization API | Determinar a sequência de visitas via `optimizeTours` | Validada |
+| Google Routes API | Calcular distância, duração e geometria via `computeRoutes` | Validada |
+| Nominatim | Converter endereços em coordenadas | Configurado para a demonstração |
+| Google Geocoding API | Provedor alternativo de geocodificação | Configurável; teste bloqueado por faturamento |
+| MapTiler | Renderização cartográfica | Implementado |
 
-### Autenticação
+A autenticação da Route Optimization utiliza uma Service Account e OAuth 2.0 no backend. A credencial pode ser carregada diretamente em memória, sem arquivo físico no servidor.
 
-- login;
-- consulta do usuário autenticado;
-- logout;
-- autenticação Bearer com JWT;
-- hash de senha com Argon2;
-- autorização baseada em perfil.
+### Procedência e contingência
 
-### Usuários
+O sistema oferece alternativas `MAIS_RAPIDA` e `MAIS_CURTA`. A classificação `GOOGLE` indica que a sequência foi obtida pela otimização oficial e que o cálculo de rota correspondente foi bem-sucedido. Quando a integração não está disponível, a contingência `FALLBACK` mantém a ordem recebida e estima distância por Haversine e duração, sem alegar otimização oficial.
 
-- cadastro;
-- edição;
-- ativação e desativação;
-- associação com organização;
-- controle de permissões por perfil.
+O campo `metricas_estimadas` distingue métricas estimadas das calculadas pelo serviço externo. Esses indicadores não certificam a precisão dos endereços.
 
-### Organizações
+### Evidência da homologação externa
 
-- cadastro e manutenção;
-- gerenciamento de endereços;
-- definição de endereço principal.
+Em 8 de dezembro de 2026, o teste isolado no runtime Azure confirmou autenticação OAuth, cálculo de rota e otimização oficial de duas entregas. A sequência enviada `[0, 1]` foi reorganizada para `[1, 0]`, sem entregas omitidas ou duplicadas. O otimizador retornou 2.729 metros e 9 minutos e 43 segundos. Esse ensaio não mede, por si só, a economia em relação à sequência original.
 
-### Clientes
+## Rastreamento em tempo real
 
-- cadastro;
-- edição;
-- endereços;
-- associação com pedidos e entregas.
-
-### Produtos
-
-- cadastro;
-- atualização;
-- utilização em itens de pedido.
-
-### Pedidos
-
-- criação;
-- itens;
-- prioridade;
-- associação com organização;
-- integração com o fluxo de entregas.
-
-### Entregas
-
-- geração a partir dos pedidos;
-- status operacional;
-- histórico;
-- ocorrências;
-- comprovante de entrega;
-- entrega concluída ou não realizada;
-- vínculo com rotas.
-
-### Veículos
-
-- cadastro;
-- tipo;
-- status;
-- associação com organização;
-- associação com motorista e rota.
-
-### Rotas
-
-- criação de rota;
-- seleção de pedidos e entregas;
-- atribuição de motorista;
-- atribuição de veículo;
-- geração e otimização;
-- alternativas de rota;
-- alternativa recomendada;
-- seleção da alternativa;
-- confirmação de carga;
-- início;
-- pausa e retomada;
-- progresso;
-- próxima entrega;
-- finalização;
-- cancelamento;
-- histórico operacional.
-
-### Dashboard e relatórios
-
-- visão operacional;
-- informações de entregas;
-- informações de rotas;
-- acompanhamento de veículos;
-- resumo diário do motorista;
-- relatórios disponíveis pela API.
-
-### Rastreamento
-
-- envio de posições GPS pelo motorista;
-- armazenamento das posições;
-- WebSocket para atualização em tempo real;
-- atualização de marcadores no frontend.
-
----
-
-## 👥 Perfis de usuário
-
-Os perfis definidos atualmente no sistema são:
-
-### ADMIN
-
-Possui acesso administrativo global, incluindo:
-
-- usuários;
-- organizações;
-- clientes;
-- produtos;
-- pedidos;
-- entregas;
-- veículos;
-- rotas;
-- relatórios.
-
-### GESTOR
-
-Opera principalmente dentro da própria organização:
-
-- usuários não administradores;
-- veículos;
-- pedidos;
-- entregas;
-- rotas;
-- relatórios da organização.
-
-### MOTORISTA
-
-Possui fluxo operacional específico:
-
-- consultar rota atual;
-- visualizar sequência de carregamento;
-- confirmar carga;
-- iniciar rota;
-- consultar próxima entrega;
-- atualizar entregas;
-- enviar posição GPS;
-- acompanhar progresso.
-
-### CLIENTE
-
-O perfil existe no domínio atual, porém não possui um fluxo operacional completo equivalente aos demais perfis.
-
----
-
-## 🛣️ Fluxo de uma rota
-
-O fluxo principal de rota é:
-
-```text
-Pedidos
-  │
-  ▼
-Seleção das entregas
-  │
-  ▼
-Criação da rota
-  │
-  ▼
-Geração / otimização
-  │
-  ▼
-Alternativas
-  │
-  ├─ MAIS_RAPIDA
-  └─ MAIS_CURTA
-  │
-  ▼
-Alternativa recomendada
-  │
-  ▼
-Seleção da alternativa
-  │
-  ▼
-Motorista + veículo
-  │
-  ▼
-Confirmação da carga
-  │
-  ▼
-Execução
-  │
-  ▼
-Entregas / tracking / progresso
-  │
-  ▼
-Conclusão da rota
+```mermaid
+sequenceDiagram
+    participant M as Motorista / Android
+    participant B as Backend FastAPI
+    participant D as Azure SQL
+    participant G as Gestão / Windows
+    M->>B: Envio de posição GPS
+    B->>D: Persistência da posição
+    B-->>G: Atualização via WebSocket
+    G->>G: Atualização do acompanhamento
 ```
 
-### Status de rota
+O aplicativo do motorista utiliza a localização do dispositivo durante o fluxo operacional. O backend recebe as posições, aplica as regras de autorização e disponibiliza atualizações aos clientes autorizados. Em produção, a comunicação utiliza HTTPS e WSS.
 
-```text
-RASCUNHO
-OTIMIZANDO
-PRONTA
-AGUARDANDO_ACEITE
-EM_EXECUCAO
-PAUSADA
-CONCLUIDA
-CANCELADA
-PLANEJADA
-AGUARDANDO_MOTORISTA
-AGUARDANDO_VEICULO
-FINALIZADA
-```
+## Demonstração
 
-### Status de entrega
+A versão acadêmica foi compilada para Windows e Android e submetida a testes manuais de ponta a ponta pelos responsáveis pelo projeto.
 
-```text
-AGUARDANDO_COLETA
-COLETADA
-EM_ROTA
-ENTREGUE
-NAO_ENTREGUE
-CANCELADA
-```
+| Plataforma | Artefato | Utilização |
+| :--- | :--- | :--- |
+| Windows x64 | `Rota-Inteligente-Windows-x64.zip` | Extrair todo o conteúdo e executar `Iniciar Rota Inteligente.cmd` |
+| Android | `Rota-Inteligente-Android.apk` | Instalar o APK e conceder as permissões necessárias de localização |
 
----
+Os artefatos foram gerados manualmente e utilizam o backend Azure. Sua publicação em GitHub Releases não está confirmada.
 
-## 🧠 Otimização de rotas
-
-O backend possui integração com serviços Google para cálculo e otimização de rotas.
-
-### Google Routes API
-
-Pode ser utilizada para:
-
-- distância;
-- duração;
-- polyline;
-- avaliação das rotas.
-
-### Google Route Optimization
-
-Quando habilitada e configurada, utiliza:
-
-- Google Cloud Project;
-- Service Account;
-- OAuth;
-- `optimizeTours`.
-
-### Alternativas atuais
-
-O sistema trabalha com:
-
-```text
-MAIS_RAPIDA
-MAIS_CURTA
-```
-
-### Fallback
-
-Quando o serviço externo não está disponível ou não está configurado, existe um fallback determinístico que:
-
-- mantém a ordem recebida;
-- calcula distância por Haversine;
-- estima duração;
-- produz polyline determinística;
-- identifica o provedor como `FALLBACK`.
-
----
-
-## 🗺️ Mapas e geocodificação
-
-O projeto possui suporte para:
-
-- Google Geocoding;
-- Nominatim/OpenStreetMap;
-- Google Routes;
-- MapTiler no frontend.
-
-O provedor de geocodificação pode ser configurado por variável de ambiente.
-
----
-
-## 🧰 Tecnologias
-
-### Backend
-
-- Python 3
-- FastAPI
-- Uvicorn
-- SQLAlchemy 2.x
-- Alembic
-- Pydantic
-- pydantic-settings
-- PyJWT
-- pwdlib / Argon2
-- httpx
-- requests
-- pyodbc
-
-### Banco
-
-- SQL Server
-- Azure SQL Database
-- ODBC Driver 18 for SQL Server
-- SQLite nos testes
-
-### 🖥️ Frontend
-
-- Flet 0.27.3
-- flet-map
-- flet-geolocator
-- httpx
-- websockets
-
-### Infraestrutura
-
-- Azure App Service
-- Azure SQL Database
-- GitHub Actions
-- GitHub Actions OIDC para autenticação com Azure
-
----
-
-## 🗂️ Estrutura do projeto
+## Estrutura do projeto
 
 ```text
 Rota-Inteligente/
@@ -430,340 +172,166 @@ Rota-Inteligente/
 │   │   ├── security.py
 │   │   ├── seed.py
 │   │   └── tracking.py
-│   ├── migrations/
-│   │   └── versions/
+│   ├── migrations/versions/
 │   ├── tests/
+│   ├── .env.example
 │   ├── alembic.ini
 │   └── requirements.txt
-│
 ├── frontend-flet/
 │   ├── app/
 │   ├── main.py
 │   ├── pyproject.toml
 │   └── requirements.txt
-│
 ├── tools/
 ├── docs/
-├── .github/
-│   └── workflows/
+├── .github/workflows/
 ├── run.py
+├── LICENSE
 └── README.md
 ```
 
----
+## Instalação e execução
 
-## 🗄️ Banco de dados
+### Pré-requisitos
 
-O projeto utiliza SQLAlchemy como ORM e Alembic para versionamento do schema.
+- Python compatível com as dependências do projeto (backend publicado com Python 3.14; toolchain dos aplicativos com Python 3.12).
+- SQL Server local ou banco Azure SQL de desenvolvimento.
+- ODBC Driver 18 for SQL Server.
+- Git e PowerShell.
+- Credenciais próprias para as integrações externas que forem utilizadas.
 
-### Desenvolvimento local
-
-Pode utilizar SQL Server LocalDB.
-
-Exemplo de banco:
-
-```text
-RotaInteligenteLocal
-```
-
-### Produção
-
-O ambiente de produção utiliza:
-
-```text
-Azure SQL Database
-```
-
-por meio de:
-
-```text
-SQLAlchemy
-   +
-pyodbc
-   +
-ODBC Driver 18 for SQL Server
-```
-
----
-
-## 🔄 Migrations
-
-O projeto possui migrations de `0001` até `0014`.
-
-```text
-0001_initial_schema
-0002_create_organizacoes
-0003_create_veiculos
-0004_create_rotas
-0005_add_address_geolocation
-0006_add_organizacao_enderecos
-0007_add_principal_address
-0008_add_organizacao_id_to_pedidos
-0009_add_carga_confirmada_to_rotas
-0010_make_receipt_document_optional
-0011_add_organizacao_id_to_usuarios
-0012_align_schema_with_current_models
-0013_add_route_alternatives
-0014_align_postgresql_enums
-```
-
-O nome da migration `0014_align_postgresql_enums` é histórico. O código atual foi adaptado para funcionar de forma portável com SQL Server.
-
-Head esperado:
-
-```text
-0014_align_postgresql_enums
-```
-
-### Consultar estado
+### 1. Clonar o repositório
 
 ```powershell
-cd backend-api
-.\.venv\Scripts\Activate.ps1
-
-alembic current
+git clone https://github.com/GustavoTessaro/Rota-Inteligente.git
+cd Rota-Inteligente
 ```
 
-### Aplicar migrations
-
-```powershell
-alembic upgrade head
-```
-
----
-
-## 🌱 Seed
-
-Existe um seed de demonstração que cria dados como:
-
-- usuários;
-- organizações;
-- clientes;
-- endereços;
-- produtos;
-- pedidos;
-- entregas;
-- veículos;
-- rotas;
-- alternativas;
-- históricos.
-
-O seed foi desenvolvido para ser idempotente.
-
-Executar manualmente:
-
-```powershell
-python -c "from app.database import SessionLocal; from app.seed import seed_database; db=SessionLocal(); seed_database(db); db.close()"
-```
-
-> As credenciais de usuários de demonstração não devem ser documentadas em repositório público.
-
----
-
-## 🔐 Variáveis de ambiente
-
-Use o `.env.example` como referência.
-
-### Backend
-
-```text
-APP_NAME
-APP_ENV
-DATABASE_URL
-JWT_SECRET
-JWT_EXPIRES_MINUTES
-CORS_ORIGINS
-SEED_DATABASE
-
-GOOGLE_MAPS_API_KEY
-GOOGLE_MAPS_RESTRICTED_KEY
-GEOCODING_PROVIDER
-NOMINATIM_EMAIL
-MAPS_DEFAULT_CENTER
-
-USE_GOOGLE_ROUTE_OPTIMIZATION
-GOOGLE_ROUTE_OPTIMIZATION_SERVICE_ACCOUNT_FILE
-GOOGLE_ROUTE_OPTIMIZATION_ENDPOINT
-GOOGLE_ROUTE_OPTIMIZATION_PROJECT_ID
-GOOGLE_ROUTE_OPTIMIZATION_LOCATION
-GOOGLE_ROUTE_OPTIMIZATION_SCOPE
-```
-
-### 🖥️ Frontend
-
-```text
-API_BASE_URL
-MAPTILER_API_KEY
-ROTA_DESKTOP_LOCAL
-```
-
-### Produção
-
-Nunca versionar:
-
-- `.env`;
-- senhas;
-- JWT secrets;
-- chaves Google;
-- Service Account JSON;
-- connection strings;
-- tokens.
-
-No Azure App Service, as configurações devem ser fornecidas por **Application Settings** ou solução equivalente de secrets.
-
----
-
-## ⚙️ Instalação de dependências
-
-Além da instalação manual por `requirements.txt`, o repositório também possui o arquivo:
-
-```text
-InstalarDependencias.py
-```
-
-Ele foi criado para facilitar a preparação do ambiente local e centralizar a instalação das dependências necessárias ao projeto.
-
-> Recomenda-se revisar o conteúdo do script antes da execução e utilizá-lo somente em um ambiente de desenvolvimento controlado.
-
-### Opção 1 — instalação automatizada
-
-Na raiz do projeto:
-
-```powershell
-python InstalarDependencias.py
-```
-
-### Opção 2 — instalação manual
-
-Backend:
+### 2. Configurar o backend
 
 ```powershell
 cd backend-api
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-```
-
-Frontend:
-
-```powershell
-cd frontend-flet
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-```
-
----
-
-## 🧪 Configuração do ambiente local
-
-### Backend
-
-```powershell
-cd backend-api
-
-python -m venv .venv
-
-.\.venv\Scripts\Activate.ps1
-
-pip install -r requirements.txt
-
+python -m pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-Depois configure o `.env` local.
-
----
-
-## 🖥️ Frontend
+Edite o `.env` com uma conexão de desenvolvimento e um segredo JWT próprio. Confira o banco de destino antes de aplicar migrations.
 
 ```powershell
-cd frontend-flet
-
-python -m venv .venv
-
-.\.venv\Scripts\Activate.ps1
-
-pip install -r requirements.txt
-```
-
----
-
-## ▶️ Executando o backend
-
-```powershell
-cd backend-api
-
-.\.venv\Scripts\Activate.ps1
-
+alembic upgrade head
 uvicorn app.main:app --reload
 ```
 
-API:
+### 3. Executar o frontend
 
-```text
-http://127.0.0.1:8000
-```
-
-Swagger:
-
-```text
-http://127.0.0.1:8000/docs
-```
-
-Health check:
-
-```text
-http://127.0.0.1:8000/health
-```
-
----
-
-## ▶️ Executando o frontend
+Em outro terminal, a partir da raiz do repositório:
 
 ```powershell
 cd frontend-flet
-
+python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-
+python -m pip install -r requirements.txt
+$env:API_BASE_URL = "http://127.0.0.1:8000/api"
 flet run main.py
 ```
 
----
+<details>
+<summary><b>Execução alternativa pelo launcher</b></summary>
 
-## 🚀 Executando o projeto pelo launcher
-
-O projeto possui um launcher na raiz:
+Após configurar as dependências e os ambientes locais, o projeto também disponibiliza o launcher na raiz:
 
 ```powershell
 python run.py
 ```
 
-Ele é utilizado para iniciar backend e frontend durante o desenvolvimento local.
+</details>
 
----
+## Configuração de ambiente
 
-## 🔌 API
+Utilize `backend-api/.env.example` como referência. Nunca copie credenciais de produção para o repositório.
 
-A documentação interativa fica disponível em:
+<details>
+<summary><b>Variáveis do backend</b></summary>
 
-```text
-/docs
+| Variável | Finalidade |
+| :--- | :--- |
+| `APP_NAME`, `APP_ENV` | Identificação e ambiente |
+| `DATABASE_URL` | Conexão com o banco |
+| `JWT_SECRET`, `JWT_EXPIRES_MINUTES` | Assinatura e validade dos tokens |
+| `CORS_ORIGINS` | Origens autorizadas |
+| `SEED_DATABASE` | Controle da carga de demonstração |
+| `GEOCODING_PROVIDER` | Seleção do geocodificador (`google` ou `nominatim`) |
+| `NOMINATIM_EMAIL` | Contato opcional do Nominatim |
+| `GOOGLE_MAPS_API_KEY` | Chave das APIs Google compatíveis |
+| `GOOGLE_MAPS_RESTRICTED_KEY` | Chave restrita opcional |
+| `MAPS_DEFAULT_CENTER` | Centro cartográfico padrão |
+| `USE_GOOGLE_ROUTE_OPTIMIZATION` | Habilitação da otimização Google |
+| `GOOGLE_ROUTE_OPTIMIZATION_PROJECT_ID` | Projeto Google Cloud |
+| `GOOGLE_ROUTE_OPTIMIZATION_SCOPE` | Escopo OAuth |
+| `GOOGLE_ROUTE_OPTIMIZATION_LOCATION` | Configuração de localização |
+| `GOOGLE_ROUTE_OPTIMIZATION_ENDPOINT` | Endpoint alternativo opcional |
+| `GOOGLE_ROUTE_OPTIMIZATION_SERVICE_ACCOUNT_JSON` | Credencial JSON carregada em memória |
+| `GOOGLE_ROUTE_OPTIMIZATION_SERVICE_ACCOUNT_FILE` | Caminho alternativo da credencial |
+
+O JSON em memória tem precedência sobre o arquivo. Se estiver presente e inválido, não é substituído silenciosamente pela credencial em arquivo. Em produção, utilize App Settings protegidos e restrinja o acesso administrativo.
+
+</details>
+
+<details>
+<summary><b>Variáveis do frontend</b></summary>
+
+| Variável | Finalidade |
+| :--- | :--- |
+| `API_BASE_URL` | URL base da API |
+| `MAPTILER_API_KEY` | Chave cartográfica do cliente |
+| `ROTA_DESKTOP_LOCAL` | Configuração de execução desktop local |
+
+A URL WebSocket é derivada da URL da API (`http` → `ws`, `https` → `wss`). Chaves destinadas ao backend não devem ser incorporadas aos aplicativos.
+
+</details>
+
+## Banco de dados
+
+O projeto utiliza SQLAlchemy e Alembic, com SQL Server como banco principal e Azure SQL Database no ambiente hospedado. SQLite é utilizado nos testes isolados.
+
+A revisão aplicada na homologação é **`0015_add_route_provenance`**, que acrescenta informações de procedência e métricas estimadas às alternativas de rota.
+
+```powershell
+# Executar em backend-api, com o ambiente virtual ativo
+alembic current
+alembic upgrade head
 ```
 
-OpenAPI:
+A migration `0014_align_postgresql_enums` possui nome histórico; a implementação atual foi adaptada para SQL Server.
 
-```text
-/openapi.json
+<details>
+<summary><b>Seed de desenvolvimento</b></summary>
+
+O seed cria dados de demonstração para testes locais. Execute apenas em um banco descartável ou de desenvolvimento previamente conferido.
+
+```powershell
+python -c "from app.database import SessionLocal; from app.seed import seed_database; db=SessionLocal(); seed_database(db); db.close()"
 ```
 
-ReDoc:
+Não execute o seed no ambiente de apresentação ou produção sem autorização.
 
-```text
-/redoc
-```
+</details>
 
-Principais grupos:
+## Documentação da API
+
+Com o backend local em execução:
+
+| Recurso | Endereço |
+| :--- | :--- |
+| Swagger UI | [localhost:8000/docs](http://127.0.0.1:8000/docs) |
+| ReDoc | [localhost:8000/redoc](http://127.0.0.1:8000/redoc) |
+| OpenAPI | [localhost:8000/openapi.json](http://127.0.0.1:8000/openapi.json) |
+| Health check | [localhost:8000/health](http://127.0.0.1:8000/health) |
+
+<details>
+<summary><b>Principais grupos de endpoints</b></summary>
 
 ```text
 /api/auth
@@ -777,257 +345,100 @@ Principais grupos:
 /api/rotas
 /api/relatorios
 /api/maps
-```
-
-WebSocket:
-
-```text
 /ws/tracking
 ```
 
-A API utiliza autenticação:
+As operações protegidas utilizam autenticação Bearer JWT. O health check verifica a disponibilidade da aplicação, não necessariamente a conexão com o banco.
 
-```text
-Bearer JWT
-```
+</details>
 
----
+## Testes
 
-## 🖥️ Frontend Flet
+<div align="center">
 
-O frontend possui navegação adaptada de acordo com o perfil.
+![Backend](https://img.shields.io/badge/Backend-280_aprovados-2EA44F?style=for-the-badge)
+![Frontend](https://img.shields.io/badge/Frontend-172_aprovados-2EA44F?style=for-the-badge)
+![Total](https://img.shields.io/badge/Total-452_aprovados-2EA44F?style=for-the-badge)
 
-### ADMIN / GESTOR
+</div>
 
-Entre as telas existentes:
+| Suíte | Aprovados | Falhas |
+| :--- | ---: | ---: |
+| Backend | 280 | 0 |
+| Frontend | 172 | 0 |
+| **Total** | **452** | **0** |
 
-- Dashboard
-- Gestão de Entregas
-- Rotas
-- Pedidos
-- Clientes
-- Produtos
-- Veículos
-- Organizações
-- Relatórios
-- Usuários
+Resultado da validação de 8 de dezembro de 2026, associada à implementação publicada no commit `3592ab1`. Foram registrados dois avisos de depreciação no backend. As suítes foram executadas com rede externa bloqueada; a homologação real dos serviços Google foi realizada separadamente.
 
-### MOTORISTA
+A cobertura funcional inclui autenticação, isolamento organizacional, cadastros, pedidos, entregas, rotas, alternativas, credenciais Google, contingência, tracking e WebSocket. Os números representam testes executados, não percentual de cobertura de código.
 
-- Dashboard
-- Minhas Rotas
-- Perfil
-- sequência de carregamento
-- execução da rota
-- tracking GPS
-
-O frontend consome a API através de `API_BASE_URL`.
-
-A URL de WebSocket é derivada automaticamente:
-
-```text
-http  -> ws
-https -> wss
-```
-
----
-
-## ✅ Testes
-
-O backend utiliza `pytest`.
-
-A suíte atual possui aproximadamente:
-
-```text
-29 arquivos de teste
-209 funções test_*
-```
-
-Cobertura funcional inclui:
-
-- autenticação;
-- CRUD;
-- organizações;
-- clientes;
-- pedidos;
-- entregas;
-- veículos;
-- rotas;
-- alternativas;
-- otimização;
-- geocodificação;
-- Google Maps;
-- tracking;
-- WebSocket;
-- seed;
-- segurança;
-- regras operacionais.
-
-Executar:
+Execute em cada diretório (`backend-api` e `frontend-flet`), com o respectivo ambiente virtual e dependências de teste instalados:
 
 ```powershell
-cd backend-api
-
-.\.venv\Scripts\Activate.ps1
-
-pytest -q
+python -m pytest -q
 ```
 
-Os testes utilizam SQLite temporário para isolamento.
+## Deploy no Azure
 
-> A suíte completa não deve ser descrita como 100% aprovada sem uma execução recente que confirme esse estado.
+O backend é publicado no Azure App Service por GitHub Actions, com autenticação OIDC.
 
----
-
-## ☁️ Deploy no Azure
-
-O backend possui deploy automatizado com GitHub Actions.
-
-Workflow:
-
-```text
-.github/workflows/main_rota-inteligente-api.yml
+```mermaid
+flowchart LR
+    P[Push na main] --> B[Build Python 3.14]
+    B --> A[Artefato backend]
+    A --> O[Autenticação OIDC]
+    O --> D[Azure App Service]
 ```
 
-O processo:
+Workflow: [main_rota-inteligente-api.yml](.github/workflows/main_rota-inteligente-api.yml).
 
-```text
-Push na main
-      ↓
-GitHub Actions
-      ↓
-Python 3.14
-      ↓
-Instala dependências
-      ↓
-Gera artefato somente do backend
-      ↓
-Login OIDC no Azure
-      ↓
-Azure App Service
-```
+A publicação inclui somente o backend. Migrations, configuração de segredos, seed e compilação dos aplicativos são operações separadas. O ambiente acadêmico utiliza App Service F1 e Azure SQL Serverless com pausa automática; acessos após inatividade podem apresentar latência de retomada.
 
-O workflow publica somente:
+## Segurança
 
-```text
-backend-api/
-```
+- Hash de senhas com Argon2 e autenticação JWT com expiração.
+- Autorização por perfil e isolamento de operações por organização.
+- Validação de usuários ativos e vínculos operacionais.
+- Credenciais Google mantidas no backend; Service Account carregada em memória.
+- Comunicação HTTPS/WSS no ambiente hospedado.
+- Segredos e bancos locais excluídos dos artefatos de publicação.
 
-O frontend não possui deploy automático no workflow atual.
+Nunca versione `.env`, tokens, senhas, connection strings ou arquivos de Service Account. Configure um `JWT_SECRET` forte e restrinja as chaves externas conforme sua finalidade.
 
-### Não automatizado
+## Limitações e evolução
 
-Atualmente não são executados automaticamente durante o deploy:
+A versão acadêmica foi validada para demonstração, mas não representa uma certificação de prontidão para produção comercial.
 
-- `alembic upgrade head`;
-- seed;
-- criação do Azure SQL;
-- configuração de Application Settings;
-- build/publicação Android;
-- deploy do frontend.
+- A geocodificação Google depende da configuração de faturamento e permissões do projeto proprietário da chave.
+- O Nominatim público possui limites de uso, identificação, cache e restrições relativas a dados pessoais e aplicações logísticas. A implementação atual precisa de adequação antes de uso operacional contínuo.
+- A validação de precisão dos endereços deve ser reforçada: o resolvedor legado pode produzir coordenadas estimadas quando a geocodificação falha. Utilize somente pontos conferidos na demonstração.
+- A apresentação de conteúdo retornado pelo Google sobre mapas de terceiros e sua retenção exigem adequação aos termos aplicáveis. A integração cartográfica atual não deve ser interpretada como comprovação de conformidade contratual.
+- Melhorias de responsividade administrativa no Android e de apresentação cartográfica permanecem previstas.
 
----
+Referências: [Política Nominatim](https://operations.osmfoundation.org/policies/nominatim/) · [Termos Google Maps Platform](https://cloud.google.com/maps-platform/terms/maps-service-terms) · [Atribuição OpenStreetMap](https://www.openstreetmap.org/copyright) · [MapTiler](https://www.maptiler.com/copyright/).
 
-## 🛡️ Segurança
+## Autores
 
-O projeto possui:
+<div align="center">
 
-- hash de senha com Argon2;
-- JWT;
-- expiração configurável de token;
-- autorização por perfil;
-- validação de usuário ativo;
-- isolamento por organização;
-- validações entre motorista, veículo e organização;
-- proteção de secrets por variáveis de ambiente;
-- exclusão de `.env`, JSON de credenciais e bancos locais dos artefatos de deploy.
+| Gustavo Tessaro | Nickael Arruda |
+| :---: | :---: |
+| [GitHub](https://github.com/GustavoTessaro) | [GitHub](https://github.com/nickael1) |
 
-Em produção é obrigatório utilizar um `JWT_SECRET` próprio e seguro.
+**Trabalho de Conclusão de Curso — Rota Inteligente · 2026**
 
-As chaves de serviços externos devem possuir restrições adequadas ao ambiente onde forem utilizadas.
+</div>
+
+## Licença
+
+Distribuído sob a licença **MIT**, conforme o arquivo [LICENSE](LICENSE).
+
+Copyright (c) 2026 **Edinilson Vida**. O aviso de copyright e os termos da licença original devem ser preservados.
 
 ---
 
-## 📱 Android
+<div align="center">
 
-O frontend possui preparação para Android no `pyproject.toml`, incluindo permissões de:
+**Rota Inteligente** — Tecnologia aplicada à logística.
 
-- Internet;
-- localização.
-
-Também existem ferramentas auxiliares para preparação de build.
-
-A existência dessa configuração não significa que um APK final esteja publicado atualmente.
-
----
-
-## 📝 Observações
-
-Algumas documentações antigas do projeto ainda podem mencionar tecnologias utilizadas em fases anteriores, como MySQL ou PostgreSQL.
-
-O estado atual do projeto utiliza:
-
-```text
-SQL Server / Azure SQL
-```
-
-como banco principal.
-
----
-
-## 🧭 Próximos passos
-
-Entre os próximos passos possíveis:
-
-- finalizar a configuração local x produção do frontend;
-- gerar APK apontando para a API pública;
-- realizar testes completos ponta a ponta;
-- adicionar screenshots ao README;
-- revisar documentação acadêmica;
-- corrigir documentação antiga ainda baseada em MySQL;
-- automatizar migrations de produção de forma segura, se desejado.
-
----
-
-## 📊 Status atual
-
-```text
-Backend:           Implementado
-Frontend:          Implementado
-Azure App Service: Configurado
-Azure SQL:         Configurado
-Migrations:        0014 (head)
-WebSocket:         Implementado
-JWT:               Implementado
-Tracking:          Implementado
-Google APIs:       Configuráveis
-Android:           Preparado para build
-Frontend deploy:   Manual / ainda não automatizado
-```
-
----
-
-## 📄 Licença
-
-Este projeto está licenciado sob a **MIT License**.
-
-Copyright (c) 2026 **Edinilson Vida**.
-
-A licença permite o uso, cópia, modificação, distribuição e sublicenciamento do software, desde que o aviso de copyright e os termos da licença sejam preservados.
-
-Consulte o arquivo [`LICENSE`](LICENSE) para obter os termos completos da licença.
-
----
-
-## 👨‍💻 Autores
-
-Projeto desenvolvido por:
-
-- **Gustavo Tessaro**
-- **Nickael Arruda**
-
-Projeto acadêmico desenvolvido no contexto do trabalho **Rota Inteligente**.
-
----
-
-> Projeto em evolução contínua. A documentação deve acompanhar as alterações de arquitetura, banco de dados, integração com Azure e processo de build do frontend.
+</div>
