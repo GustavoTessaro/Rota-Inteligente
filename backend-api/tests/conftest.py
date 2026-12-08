@@ -20,6 +20,7 @@ os.environ.update(
     GOOGLE_MAPS_API_KEY="",
     GOOGLE_MAPS_RESTRICTED_KEY="",
     USE_GOOGLE_ROUTE_OPTIMIZATION="false",
+    GOOGLE_ROUTE_OPTIMIZATION_SERVICE_ACCOUNT_JSON="",
     GOOGLE_ROUTE_OPTIMIZATION_SERVICE_ACCOUNT_FILE="",
     GOOGLE_ROUTE_OPTIMIZATION_ENDPOINT="",
     GOOGLE_ROUTE_OPTIMIZATION_PROJECT_ID="",
@@ -29,8 +30,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import seed
+from app.config import settings
 from app.database import engine
 from app.main import app
+
+# Prevent local .env secrets from being loaded while keeping the suite's default file-only behavior.
+settings.google_route_optimization_service_account_json = None
 
 
 @pytest.fixture(autouse=True)

@@ -1,3 +1,5 @@
+import json
+import logging
 import os
 import re
 from datetime import datetime, timedelta, timezone
@@ -14,6 +16,9 @@ try:
 except Exception:  # pragma: no cover - optional dependency
     service_account = None
     GoogleAuthRequest = None
+
+
+logger = logging.getLogger(__name__)
 
 
 class GoogleRouteOptimizationService:
@@ -46,8 +51,11 @@ class GoogleRouteOptimizationService:
 
     def __init__(self, service_account_file: Optional[str] = None, endpoint: Optional[str] = None):
         settings = get_settings()
+        self._service_account_json = getattr(settings, "google_route_optimization_service_account_json", None)
         raw_sa_file = service_account_file or settings.google_route_optimization_service_account_file
-        self.sa_file = self._resolve_service_account_path(raw_sa_file)
+        self.sa_file = (
+            self._resolve_service_account_path(raw_sa_file) if self._service_account_json is None else None
+        )
         self.endpoint = endpoint or settings.google_route_optimization_endpoint
         self.project_id = getattr(settings, "google_route_optimization_project_id", None) or os.getenv("GOOGLE_ROUTE_OPTIMIZATION_PROJECT_ID")
         self.location = getattr(settings, "google_route_optimization_location", "us-central1")
@@ -56,31 +64,50 @@ class GoogleRouteOptimizationService:
         self._token = None
         self._token_exp = 0
 
+    def _load_inline_credentials(self):
+        try:
+            info = json.loads(self._service_account_json.get_secret_value())
+            required = ("type", "project_id", "client_email", "private_key", "token_uri")
+            if (
+                not isinstance(info, dict)
+                or any(not isinstance(info.get(field), str) or not info[field].strip() for field in required)
+                or info["type"] != "service_account"
+                or info["project_id"] != self.project_id
+                or info["token_uri"] != "https://oauth2.googleapis.com/token"
+            ):
+                raise ValueError
+            return service_account.Credentials.from_service_account_info(info, scopes=[self.scope])
+        except Exception:
+            pass
+        # JSON parsing and signing errors can carry parts of the input.
+        logger.warning("Route Optimization inline service account configuration is invalid.")
+        raise RuntimeError("Invalid Route Optimization inline service account configuration.")
+
     def _get_access_token(self) -> Optional[str]:
         if self._token and time.time() < self._token_exp - 60:
             return self._token
-        if not self.sa_file:
+        if not service_account or not GoogleAuthRequest:
             return None
-
-        # If google-auth is available, use it to load service account and refresh token
-        if service_account and GoogleAuthRequest:
+        if self._service_account_json is not None:
+            creds = self._load_inline_credentials()
+        elif self.sa_file:
             try:
                 creds = service_account.Credentials.from_service_account_file(self.sa_file, scopes=[self.scope])
-                # refresh to obtain access token
-                creds.refresh(GoogleAuthRequest())
-                token = getattr(creds, 'token', None)
-                expiry = getattr(creds, 'expiry', None)
-                if token:
-                    self._token = token
-                    if expiry:
-                        self._token_exp = expiry.timestamp() if hasattr(expiry, 'timestamp') else time.time() + 3600
-                    else:
-                        self._token_exp = time.time() + 3600
-                    return token
             except Exception:
                 return None
+        else:
+            return None
 
-        # Fallback: no google-auth available
+        try:
+            creds.refresh(GoogleAuthRequest())
+            token = getattr(creds, "token", None)
+            expiry = getattr(creds, "expiry", None)
+            if token:
+                self._token = token
+                self._token_exp = expiry.timestamp() if hasattr(expiry, "timestamp") else time.time() + 3600
+                return token
+        except Exception:
+            return None
         return None
 
     def _parse_duration_seconds(self, value: Any) -> int | None:

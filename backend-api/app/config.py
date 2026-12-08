@@ -3,6 +3,7 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .runtime_paths import is_packaged_runtime, resolve_database_url
@@ -27,6 +28,9 @@ class Settings(BaseSettings):
     maps_default_center: str = "-23.55052,-46.633308"  # São Paulo as default
     # Route Optimization config
     use_google_route_optimization: bool = False
+    google_route_optimization_service_account_json: SecretStr | None = Field(
+        default=None, repr=False, exclude=True,
+    )
     # Path to service account JSON file for Google Cloud
     google_route_optimization_service_account_file: str | None = None
     # Optional explicit endpoint for Route Optimization API (useful for testing)
@@ -39,6 +43,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=Path(__file__).resolve().parent.parent / ".env",
         extra="ignore",
+        hide_input_in_errors=True,
     )
 
     @property
